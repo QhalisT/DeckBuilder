@@ -16,6 +16,8 @@ jobs:
         run: dotnet restore DeckBuilder.sln
       - name: Build
         run: dotnet build DeckBuilder.sln --configuration Release --no-restore
+      - name: Run unit tests
+        run: dotnet test DeckBuilder.sln --configuration Release --no-build
       - name: Smoke test API health endpoint
         shell: pwsh
         run: ./scripts/smoke-test-api.ps1

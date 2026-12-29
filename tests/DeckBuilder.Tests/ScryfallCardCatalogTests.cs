@@ -1,0 +1,144 @@
+using System.Net;
+using DeckBuilder.Domain.Cards;
+using DeckBuilder.Domain.Search;
+using DeckBuilder.Infrastructure.Cards;
+using Xunit;
+
+namespace DeckBuilder.Tests;
+
+public sealed class ScryfallCardCatalogTests
+{
+    [Fact]
+    public async Task Search_maps_card_faces_and_printing_identity()
+    {
+        const string responseBody = """
+            {
+              "has_more": false,
+              "data": [
+                {
+                  "id": "printing-1",
+                  "oracle_id": "oracle-1",
+                  "name": "Front // Back",
+                  "set": "tst",
+                  "collector_number": "12",
+                  "lang": "en",
+                  "card_faces": [
+                    { "name": "Front" },
+                    { "name": "Back" }
+                  ]
+                }
+              ]
+            }
+            """;
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse(responseBody)));
+        using var httpClient = CreateClient(handler);
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        var cards = await catalog.SearchAsync(new CardSearchCriteria(["Front"]));
+
+        var card = Assert.Single(cards);
+        Assert.Equal(new CardId("oracle-1"), card.Id);
+        Assert.Equal(["Front", "Back"], card.Faces.Select(face => face.Name));
+        var printing = Assert.Single(card.Printings);
+        Assert.Equal("printing-1", printing.Id.Value);
+        Assert.Equal("TST", printing.SetCode);
+        Assert.Equal("12", printing.CollectorNumber);
+    }
+
+    [Fact]
+    public async Task Search_reads_all_pages_and_applies_name_criteria_locally()
+    {
+        const string pageOne = """
+            {
+              "has_more": true,
+              "data": [
+                {
+                  "id": "printing-1",
+                  "oracle_id": "oracle-1",
+                  "name": "Seal of Fire",
+                  "set": "tst",
+                  "collector_number": "1",
+                  "lang": "en"
+                }
+              ]
+            }
+            """;
+        const string pageTwo = """
+            {
+              "has_more": false,
+              "data": [
+                {
+                  "id": "printing-2",
+                  "oracle_id": "oracle-2",
+                  "name": "Seal of the Edict",
+                  "set": "tst",
+                  "collector_number": "2",
+                  "lang": "en"
+                }
+              ]
+            }
+            """;
+        var requests = new List<Uri>();
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            requests.Add(request.RequestUri!);
+            return Task.FromResult(JsonResponse(request.RequestUri!.Query.Contains("page=1", StringComparison.Ordinal)
+                ? pageOne
+                : pageTwo));
+        });
+        using var httpClient = CreateClient(handler);
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        var cards = await catalog.SearchAsync(
+            new CardSearchCriteria(["Seal", "Edict"], nameTermCombination: SearchTermCombination.All));
+
+        var card = Assert.Single(cards);
+        Assert.Equal("Seal of the Edict", card.Name);
+        Assert.Equal(2, requests.Count);
+        Assert.Contains("name%3A%22Seal%22", requests[0].AbsoluteUri, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("and", Uri.UnescapeDataString(requests[0].Query), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Search_propagates_provider_failures()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        using var httpClient = CreateClient(handler);
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            catalog.SearchAsync(new CardSearchCriteria(["Seal"])));
+    }
+
+    [Fact]
+    public async Task Search_treats_scryfall_not_found_as_an_empty_result()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
+        using var httpClient = CreateClient(handler);
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        var cards = await catalog.SearchAsync(new CardSearchCriteria(["No Such Card"]));
+
+        Assert.Empty(cards);
+    }
+
+    private static HttpClient CreateClient(HttpMessageHandler handler) =>
+        new(handler) { BaseAddress = new Uri("https://api.scryfall.com/") };
+
+    private static HttpResponseMessage JsonResponse(string body) =>
+        new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+        };
+
+    private sealed class StubHttpMessageHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) => send(request, cancellationToken);
+    }
+}
