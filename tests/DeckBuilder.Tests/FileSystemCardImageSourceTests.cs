@@ -1,0 +1,249 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using DeckBuilder.Application.Cards;
+using DeckBuilder.Application.Images;
+using DeckBuilder.Domain.Cards;
+using DeckBuilder.Domain.Search;
+using DeckBuilder.Infrastructure.Images;
+using Xunit;
+
+namespace DeckBuilder.Tests;
+
+public sealed class FileSystemCardImageSourceTests
+{
+    [Fact]
+    public async Task Cache_miss_downloads_image_and_next_request_uses_local_file()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var card = CreateCard("card-1", "printing-1", "https://cards.scryfall.io/large/front/one.jpg");
+            var handler = new FakeScryfallImageHandler(
+                ["https://cards.scryfall.io/large/front/one.jpg"],
+                [1, 2, 3]);
+            using var httpClient = new HttpClient(handler);
+            var source = new FileSystemCardImageSource(directory, new FakeCardCatalog(card), httpClient);
+            var faceId = new CardFaceId(card.Id, 0);
+
+            var first = await ReadBytesAsync(await source.GetImageAsync(faceId, CardImageVariant.HighResolution));
+            var second = await ReadBytesAsync(await source.GetImageAsync(faceId, CardImageVariant.HighResolution));
+
+            Assert.Equal(new byte[] { 1, 2, 3 }, first);
+            Assert.Equal(first, second);
+            Assert.Equal(2, handler.Requests.Count);
+            Assert.Single(Directory.GetFiles(directory, "*.img"));
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Two_card_faces_use_separate_cached_images()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var card = CreateCard(
+                "card-1",
+                "printing-1",
+                "https://cards.scryfall.io/large/front/front.jpg",
+                "https://cards.scryfall.io/large/back/back.jpg");
+            var handler = new FakeScryfallImageHandler(
+                [
+                    "https://cards.scryfall.io/large/front/front.jpg",
+                    "https://cards.scryfall.io/large/back/back.jpg"
+                ],
+                [4, 5]);
+            using var httpClient = new HttpClient(handler);
+            var source = new FileSystemCardImageSource(directory, new FakeCardCatalog(card), httpClient);
+
+            var front = await ReadBytesAsync(
+                await source.GetImageAsync(new CardFaceId(card.Id, 0), CardImageVariant.HighResolution));
+            var back = await ReadBytesAsync(
+                await source.GetImageAsync(new CardFaceId(card.Id, 1), CardImageVariant.HighResolution));
+
+            Assert.Equal(new byte[] { 4, 5 }, front);
+            Assert.Equal(new byte[] { 4, 5 }, back);
+            Assert.Equal(4, handler.Requests.Count);
+            Assert.Equal(2, Directory.GetFiles(directory, "*.img").Length);
+            Assert.Contains(handler.Requests, uri => uri.AbsoluteUri.EndsWith("/front.jpg", StringComparison.Ordinal));
+            Assert.Contains(handler.Requests, uri => uri.AbsoluteUri.EndsWith("/back.jpg", StringComparison.Ordinal));
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Refresh_replaces_the_cached_image()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var card = CreateCard("card-1", "printing-1", "https://cards.scryfall.io/large/front/one.jpg");
+            var handler = new FakeScryfallImageHandler(
+                ["https://cards.scryfall.io/large/front/one.jpg"],
+                [1],
+                [9]);
+            using var httpClient = new HttpClient(handler);
+            var source = new FileSystemCardImageSource(directory, new FakeCardCatalog(card), httpClient);
+            var faceId = new CardFaceId(card.Id, 0);
+
+            Assert.Equal(new byte[] { 1 }, await ReadBytesAsync(
+                await source.GetImageAsync(faceId, CardImageVariant.HighResolution)));
+            Assert.Equal(new byte[] { 9 }, await ReadBytesAsync(
+                await source.RefreshAsync(faceId, CardImageVariant.HighResolution)));
+            Assert.Equal(new byte[] { 9 }, await ReadBytesAsync(
+                await source.GetImageAsync(faceId, CardImageVariant.HighResolution)));
+            Assert.Equal(4, handler.Requests.Count);
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Failed_download_does_not_create_a_cache_entry()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var card = CreateCard("card-1", "printing-1", "https://cards.scryfall.io/large/front/one.jpg");
+            var handler = new FakeScryfallImageHandler(
+                ["https://cards.scryfall.io/large/front/one.jpg"],
+                [1],
+                imageStatusCode: HttpStatusCode.ServiceUnavailable);
+            using var httpClient = new HttpClient(handler);
+            var source = new FileSystemCardImageSource(directory, new FakeCardCatalog(card), httpClient);
+
+            await Assert.ThrowsAsync<HttpRequestException>(() =>
+                source.GetImageAsync(new CardFaceId(card.Id, 0), CardImageVariant.HighResolution));
+
+            Assert.Empty(Directory.GetFiles(directory));
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    private static Card CreateCard(string cardId, string printingId, params string[] imageUris)
+    {
+        var id = new CardId(cardId);
+        var printing = new CardPrintingId(id, printingId);
+        var faces = imageUris
+            .Select((_, index) => new CardFace(new CardFaceId(id, index), $"Face {index + 1}"))
+            .ToArray();
+        return new Card(
+            id,
+            "Test card",
+            faces,
+            [new CardPrinting(printing, "tst", "1", "en")]);
+    }
+
+    private static async Task<byte[]> ReadBytesAsync(Stream stream)
+    {
+        await using (stream)
+        using (var buffer = new MemoryStream())
+        {
+            await stream.CopyToAsync(buffer);
+            return buffer.ToArray();
+        }
+    }
+
+    private static string CreateTestDirectory() =>
+        Path.Combine(Path.GetTempPath(), "DeckBuilder.Tests", Guid.NewGuid().ToString("N"));
+
+    private static void DeleteTestDirectory(string directory)
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class FakeCardCatalog(Card card) : ICardCatalog
+    {
+        public Task<IReadOnlyList<Card>> SearchAsync(
+            CardSearchCriteria criteria,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<Card> results = criteria.MatchesName(card.Name) ? [card] : [];
+            return Task.FromResult(results);
+        }
+
+        public Task<Card?> GetByIdAsync(CardId id, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<Card?>(card.Id == id ? card : null);
+        }
+    }
+
+    private sealed class FakeScryfallImageHandler : HttpMessageHandler
+    {
+        private readonly IReadOnlyList<string> _faceUris;
+        private readonly IReadOnlyList<byte[]> _imageResponses;
+        private readonly HttpStatusCode _imageStatusCode;
+        private int _imageRequestCount;
+
+        public FakeScryfallImageHandler(
+            IReadOnlyList<string> faceUris,
+            byte[] firstImage,
+            byte[]? secondImage = null,
+            HttpStatusCode imageStatusCode = HttpStatusCode.OK)
+        {
+            _faceUris = faceUris;
+            _imageResponses = secondImage is null ? [firstImage] : [firstImage, secondImage];
+            _imageStatusCode = imageStatusCode;
+        }
+
+        public List<Uri> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI is missing.");
+            Requests.Add(uri);
+            if (uri.Host.Equals("api.scryfall.com", StringComparison.OrdinalIgnoreCase))
+            {
+                var json = _faceUris.Count == 1
+                    ? JsonSerializer.Serialize(new { image_uris = new { large = _faceUris[0] } })
+                    : JsonSerializer.Serialize(new
+                    {
+                        card_faces = _faceUris
+                            .Select(imageUri => new { image_uris = new { large = imageUri } })
+                            .ToArray()
+                    });
+                return Task.FromResult(JsonResponse(json));
+            }
+
+            if (_imageStatusCode != HttpStatusCode.OK)
+            {
+                return Task.FromResult(new HttpResponseMessage(_imageStatusCode));
+            }
+
+            var responseIndex = Math.Min(_imageRequestCount, _imageResponses.Count - 1);
+            _imageRequestCount++;
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(_imageResponses[responseIndex])
+            };
+            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg");
+            return Task.FromResult(response);
+        }
+
+        private static HttpResponseMessage JsonResponse(string json) =>
+            new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+    }
+}

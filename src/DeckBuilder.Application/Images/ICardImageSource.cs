@@ -8,4 +8,9 @@ public interface ICardImageSource
         CardFaceId faceId,
         CardImageVariant variant,
         CancellationToken cancellationToken = default);
+
+    Task<Stream> RefreshAsync(
+        CardFaceId faceId,
+        CardImageVariant variant,
+        CancellationToken cancellationToken = default);
 }

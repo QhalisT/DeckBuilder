@@ -18,6 +18,10 @@ Card search defaults to case-insensitive `Contains` matching with `Any` term com
 
 The application supports `one-name-per-line`, `quantity-name`, and `deskstats` decklist formats. Deskstats files accept a leading quantity, ignore blank lines, and ignore lines beginning with `//`. Format tags such as `[deskstats]` can identify a format; untagged legacy files are detected when possible or can be parsed with an explicitly selected format. Decks are stored as JSON files under the current user's local application data directory.
 
+## Card image cache
+
+Card-face images are cached as files under the current user's local application data directory. Cache lookup is by card, face, and image size; `ICardImageSource.RefreshAsync` explicitly replaces a cached image. The high-resolution variant uses Scryfall's `large` image.
+
 ## Solution structure
 
 - `DeckBuilder.Domain`: domain types and rules; no infrastructure dependencies.

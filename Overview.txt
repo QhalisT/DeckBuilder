@@ -1,0 +1,87 @@
+MTG Deck Builder - Staged Delivery Overview
+===========================================
+
+The application shares card and deck logic across desktop, web, command-line,
+and scripting clients. Desktop decks are stored locally. Web decks are not
+persisted on the server and are kept in browser tab storage so they survive a
+refresh but not a new tab session.
+
+Stage 0 - Foundation and architecture [COMPLETE]
+------------------------------------------------
+- Create the .NET 10 layered solution, project boundaries, API shell, and CI.
+- Document architecture and technology choices.
+- CI restores and builds the solution and smoke-tests the API health endpoint.
+
+Stage 1 - Core models and contracts [COMPLETE]
+----------------------------------------------
+- Define card, face, printing, deck, deck-entry, and card-search models.
+- Enforce domain rules such as positive quantities and valid card/printing/face
+  identity relationships.
+- Define application contracts for card catalog, deck repository, and image
+  source.
+- Add unit tests for domain rules and search-term matching.
+
+Stage 2 - Card search and API [COMPLETE]
+---------------------------------------
+- Implement Scryfall card search behind the application-owned catalog contract.
+- Expose GET /api/cards/search with repeated name terms, Contains/Equals/
+  StartsWith matching, and Any/All term combination.
+- Map Scryfall data to card identity, faces, and representative printing data.
+- Exercise API behavior and provider parsing with deterministic tests.
+
+Stage 3 - Deck editing and text files [COMPLETE]
+------------------------------------------------
+- Add application deck operations and local JSON-file persistence.
+- Import and export one-name-per-line and quantity-name decklists.
+- Add the Deskstats format: positive quantity followed by a card name; blank
+  lines and lines beginning with // are ignored.
+- Route tagged formats using a first-line tag such as [deskstats]. Detect
+  untagged legacy formats when possible and report ambiguous or malformed input.
+- Resolve imported card names before returning an updated deck; never apply a
+  partial import when parsing or name resolution has errors.
+
+Stage 4 - Card image cache [COMPLETE]
+-------------------------------------
+- Cache Scryfall images on the filesystem under the user's local application
+  data directory. Look in the cache first; download on a miss.
+- Use Scryfall's representative printing for each card. Cache independently by
+  card ID, face index, and image variant.
+- Use Scryfall's large image for high-resolution requests.
+- Retain cached images until explicitly refreshed. Failed downloads must not
+  become valid cache entries.
+- Cache both faces independently for cards with two faces.
+
+Stage 5 - PDF export [PLANNED]
+------------------------------
+- Generate a printable PDF from a deck using cached card-face images.
+- Use A4 portrait pages with a 3-by-3 grid: 9 image slots per page.
+- Place each image at 63 mm wide by 88 mm tall, preserving aspect ratio.
+- Repeat each image according to card quantity. Include both faces of a
+  two-faced card as separate images, not duplex front/back pages.
+- Surface missing-image and PDF-generation failures clearly.
+- PDFsharp 6 is planned, pending confirmation of package and license details.
+
+Stage 6 - CLI and Python access [PLANNED]
+----------------------------------------
+- Add command-line workflows for search, decklist import/export, deck
+  operations, and PDF generation.
+- Publish the API's OpenAPI description and provide a Python client or example
+  for scripting access.
+- Test CLI arguments, outputs, and exit codes, plus a Python smoke test.
+
+Stage 7 - Desktop client [PLANNED]
+----------------------------------
+- Build the single-user, local-first desktop UI.
+- Support card search, deck editing, local save/reopen, decklist import/export,
+  image refresh, and PDF generation.
+- Test a representative end-to-end deck workflow.
+
+Stage 8 - Web client [PLANNED]
+------------------------------
+- Let users upload a decklist or build a deck from scratch, edit it, and
+  download a decklist and/or PDF.
+- Keep the working deck in browser session storage so refresh preserves it.
+- Do not persist web decks on the server; a new tab session starts without the
+  previous deck.
+- Keep the persistent image cache separate from web deck state.
+- Test refresh persistence, new-session behavior, and downloads.

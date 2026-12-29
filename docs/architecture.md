@@ -14,6 +14,10 @@ Decklist formats implement the application-owned `IDecklistFormat` contract. The
 
 The initial formats are `one-name-per-line`, `quantity-name`, and `deskstats`. Deskstats lines contain a positive count followed by a card name; blank lines and `//` comment lines are ignored. Export uses the selected format, with format tags included for formats that opt in.
 
+## Card image cache
+
+`FileSystemCardImageSource` stores one file per card face and requested image variant under the user's local application data directory. It uses the printing selected by Scryfall's unique-card lookup, requests the matching face image, and writes downloads to a temporary file before replacing the cache entry. Cached images stay until `RefreshAsync` is explicitly called. The `HighResolution` variant maps to Scryfall's `large` image.
+
 ## Domain and application contracts
 
 Card identity is distinct from a printing identity. A face is identified by its owning card and face index. Deck entries refer to a card and optionally one of its printings; entries with the same card and printing combine quantities.

@@ -2,28 +2,40 @@ using DeckBuilder.Application.Cards;
 using DeckBuilder.Api.Cards;
 using DeckBuilder.Application.Decklists;
 using DeckBuilder.Application.Decks;
+using DeckBuilder.Application.Images;
 using DeckBuilder.Domain.Search;
 using DeckBuilder.Infrastructure.Cards;
 using DeckBuilder.Infrastructure.Decks;
+using DeckBuilder.Infrastructure.Images;
 
 var builder = WebApplication.CreateBuilder(args);
+var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+if (string.IsNullOrWhiteSpace(localApplicationData))
+{
+    localApplicationData = AppContext.BaseDirectory;
+}
+
+var deckBuilderDataDirectory = Path.Combine(localApplicationData, "DeckBuilder");
 builder.Services.AddHttpClient<ICardCatalog, ScryfallCardCatalog>(client =>
 {
     client.BaseAddress = new Uri("https://api.scryfall.com/");
     client.DefaultRequestHeaders.UserAgent.ParseAdd("DeckBuilder/1.0");
     client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 });
-builder.Services.AddSingleton<IDeckRepository>(_ =>
+builder.Services.AddHttpClient("ScryfallCardImages", client =>
 {
-    var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    if (string.IsNullOrWhiteSpace(localApplicationData))
-    {
-        localApplicationData = AppContext.BaseDirectory;
-    }
-
-    return new JsonFileDeckRepository(
-        Path.Combine(localApplicationData, "DeckBuilder", "decks"));
+    client.BaseAddress = new Uri("https://api.scryfall.com/");
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("DeckBuilder/1.0");
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+    client.DefaultRequestHeaders.Accept.ParseAdd("image/*");
 });
+builder.Services.AddSingleton<IDeckRepository>(
+    _ => new JsonFileDeckRepository(Path.Combine(deckBuilderDataDirectory, "decks")));
+builder.Services.AddTransient<ICardImageSource>(services =>
+    new FileSystemCardImageSource(
+        Path.Combine(deckBuilderDataDirectory, "images"),
+        services.GetRequiredService<ICardCatalog>(),
+        services.GetRequiredService<IHttpClientFactory>().CreateClient("ScryfallCardImages")));
 builder.Services.AddSingleton<DeckService>();
 builder.Services.AddSingleton<IDecklistFormat, OneNamePerLineDecklistFormat>();
 builder.Services.AddSingleton<IDecklistFormat, QuantityNameDecklistFormat>();
