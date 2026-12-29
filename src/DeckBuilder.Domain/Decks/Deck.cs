@@ -34,6 +34,8 @@ public sealed class Deck
 
     public IReadOnlyList<DeckEntry> Entries => _entries;
 
+    public Deck Rename(string name) => new(Id, name, _entries);
+
     public Deck AddCard(CardId cardId, int quantity = 1, CardPrintingId? printingId = null)
     {
         var addedEntry = new DeckEntry(cardId, quantity, printingId);

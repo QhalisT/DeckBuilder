@@ -14,6 +14,10 @@ A C# application for creating and editing Magic: The Gathering decks, with deskt
 
 Card search defaults to case-insensitive `Contains` matching with `Any` term combination. Set `matchMode` to `Equals` or `StartsWith`, and `combination` to `All` when every name term must match. Results include card identity, face names, and the printing returned by Scryfall for each unique card.
 
+## Decklists
+
+The application supports `one-name-per-line`, `quantity-name`, and `deskstats` decklist formats. Deskstats files accept a leading quantity, ignore blank lines, and ignore lines beginning with `//`. Format tags such as `[deskstats]` can identify a format; untagged legacy files are detected when possible or can be parsed with an explicitly selected format. Decks are stored as JSON files under the current user's local application data directory.
+
 ## Solution structure
 
 - `DeckBuilder.Domain`: domain types and rules; no infrastructure dependencies.

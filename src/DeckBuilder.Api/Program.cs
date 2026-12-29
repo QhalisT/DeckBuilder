@@ -1,7 +1,10 @@
 using DeckBuilder.Application.Cards;
 using DeckBuilder.Api.Cards;
+using DeckBuilder.Application.Decklists;
+using DeckBuilder.Application.Decks;
 using DeckBuilder.Domain.Search;
 using DeckBuilder.Infrastructure.Cards;
+using DeckBuilder.Infrastructure.Decks;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddHttpClient<ICardCatalog, ScryfallCardCatalog>(client =>
@@ -10,6 +13,25 @@ builder.Services.AddHttpClient<ICardCatalog, ScryfallCardCatalog>(client =>
     client.DefaultRequestHeaders.UserAgent.ParseAdd("DeckBuilder/1.0");
     client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 });
+builder.Services.AddSingleton<IDeckRepository>(_ =>
+{
+    var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    if (string.IsNullOrWhiteSpace(localApplicationData))
+    {
+        localApplicationData = AppContext.BaseDirectory;
+    }
+
+    return new JsonFileDeckRepository(
+        Path.Combine(localApplicationData, "DeckBuilder", "decks"));
+});
+builder.Services.AddSingleton<DeckService>();
+builder.Services.AddSingleton<IDecklistFormat, OneNamePerLineDecklistFormat>();
+builder.Services.AddSingleton<IDecklistFormat, QuantityNameDecklistFormat>();
+builder.Services.AddSingleton<IDecklistFormat, DeskstatsDecklistFormat>();
+builder.Services.AddSingleton<DecklistFormatRegistry>();
+builder.Services.AddSingleton<DecklistImportService>();
+builder.Services.AddTransient<DecklistDeckImportService>();
+builder.Services.AddTransient<DecklistExportService>();
 
 var app = builder.Build();
 

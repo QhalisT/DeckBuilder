@@ -6,6 +6,14 @@ Use .NET 10 LTS. Keep card/deck rules in `DeckBuilder.Domain`, use cases and pro
 
 The desktop product is single-user and local-first, with deck persistence on the user's computer. The web product is session-oriented: its current deck survives a page refresh through browser tab storage, but the server does not persist user decks. Persistent card-image caching is separate from deck persistence.
 
+## Deck persistence and text formats
+
+Desktop deck persistence is implemented by `JsonFileDeckRepository`, which stores one atomic JSON file per deck under the user's local application data directory. `DeckService` owns create, list, rename, card-add, quantity-update, remove, and delete operations.
+
+Decklist formats implement the application-owned `IDecklistFormat` contract. The registry routes a first-line tag such as `[deskstats]` to its parser. Untagged legacy formats are detected conservatively; ambiguous mixed syntax returns a line-specific error, and callers can explicitly select a format. Future formats should use a tag to avoid adding ambiguous heuristics. Parsing produces name/quantity entries and line-specific errors before card lookup; deck imports resolve all names before returning an updated deck, so errors never apply a partial import.
+
+The initial formats are `one-name-per-line`, `quantity-name`, and `deskstats`. Deskstats lines contain a positive count followed by a card name; blank lines and `//` comment lines are ignored. Export uses the selected format, with format tags included for formats that opt in.
+
 ## Domain and application contracts
 
 Card identity is distinct from a printing identity. A face is identified by its owning card and face index. Deck entries refer to a card and optionally one of its printings; entries with the same card and printing combine quantities.
