@@ -1,0 +1,36 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeckBuilder.Domain", "src\DeckBuilder.Domain\DeckBuilder.Domain.csproj", "{11A2B435-11FC-4773-8D35-300AF9F2A101}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeckBuilder.Application", "src\DeckBuilder.Application\DeckBuilder.Application.csproj", "{22A2B435-11FC-4773-8D35-300AF9F2A102}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeckBuilder.Infrastructure", "src\DeckBuilder.Infrastructure\DeckBuilder.Infrastructure.csproj", "{33A2B435-11FC-4773-8D35-300AF9F2A103}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeckBuilder.Api", "src\DeckBuilder.Api\DeckBuilder.Api.csproj", "{44A2B435-11FC-4773-8D35-300AF9F2A104}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{11A2B435-11FC-4773-8D35-300AF9F2A101}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{11A2B435-11FC-4773-8D35-300AF9F2A101}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{11A2B435-11FC-4773-8D35-300AF9F2A101}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{11A2B435-11FC-4773-8D35-300AF9F2A101}.Release|Any CPU.Build.0 = Release|Any CPU
+		{22A2B435-11FC-4773-8D35-300AF9F2A102}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{22A2B435-11FC-4773-8D35-300AF9F2A102}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{22A2B435-11FC-4773-8D35-300AF9F2A102}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{22A2B435-11FC-4773-8D35-300AF9F2A102}.Release|Any CPU.Build.0 = Release|Any CPU
+		{33A2B435-11FC-4773-8D35-300AF9F2A103}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{33A2B435-11FC-4773-8D35-300AF9F2A103}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{33A2B435-11FC-4773-8D35-300AF9F2A103}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{33A2B435-11FC-4773-8D35-300AF9F2A103}.Release|Any CPU.Build.0 = Release|Any CPU
+		{44A2B435-11FC-4773-8D35-300AF9F2A104}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{44A2B435-11FC-4773-8D35-300AF9F2A104}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{44A2B435-11FC-4773-8D35-300AF9F2A104}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{44A2B435-11FC-4773-8D35-300AF9F2A104}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

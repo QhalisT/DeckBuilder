@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\DeckBuilder.Application\DeckBuilder.Application.csproj" />
+    <ProjectReference Include="..\DeckBuilder.Infrastructure\DeckBuilder.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

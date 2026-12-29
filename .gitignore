@@ -1,0 +1,18 @@
+## Build output
+**/bin/
+**/obj/
+
+## IDE
+.vs/
+.vscode/
+*.user
+*.suo
+
+## Local application data
+app-data/
+*.db
+*.db-shm
+*.db-wal
+
+## Test output
+TestResults/
