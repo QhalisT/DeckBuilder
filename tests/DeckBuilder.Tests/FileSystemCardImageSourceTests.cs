@@ -280,7 +280,7 @@ public sealed class FileSystemCardImageSourceTests
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<Card> results = criteria.MatchesName(card.Name) ? [card] : [];
+            IReadOnlyList<Card> results = criteria.Matches(card) ? [card] : [];
             return Task.FromResult(results);
         }
 

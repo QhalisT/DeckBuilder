@@ -104,7 +104,8 @@ public sealed class JsonFileDeckRepository : IDeckRepository
                     .Select(entry => new StoredDeckEntry(
                         entry.CardId.Value,
                         entry.Quantity,
-                        entry.PrintingId?.Value))
+                        entry.PrintingId?.Value,
+                        entry.Snapshot))
                     .ToArray());
 
         public Deck ToDomain()
@@ -120,12 +121,16 @@ public sealed class JsonFileDeckRepository : IDeckRepository
                 var printingId = entry.PrintingId is null
                     ? null
                     : new CardPrintingId(cardId, entry.PrintingId);
-                return new DeckEntry(cardId, entry.Quantity, printingId);
+                return new DeckEntry(cardId, entry.Quantity, printingId, entry.Snapshot);
             });
 
             return new Deck(new DeckId(Id), Name, entries);
         }
     }
 
-    private sealed record StoredDeckEntry(string CardId, int Quantity, string? PrintingId);
+    private sealed record StoredDeckEntry(
+        string CardId,
+        int Quantity,
+        string? PrintingId,
+        CardSnapshot? Snapshot = null);
 }

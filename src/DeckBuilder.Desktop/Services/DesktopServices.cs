@@ -8,6 +8,7 @@ using DeckBuilder.Infrastructure.Cards;
 using DeckBuilder.Infrastructure.Decks;
 using DeckBuilder.Infrastructure.Images;
 using DeckBuilder.Infrastructure.Pdf;
+using DeckBuilder.Infrastructure.Settings;
 
 namespace DeckBuilder.Desktop.Services;
 
@@ -19,6 +20,7 @@ public sealed class DesktopServices
         DeckService deckService,
         ICardImageSource imageSource,
         ICardImageCacheInventory imageCacheInventory,
+        JsonFileWindowPlacementStore windowSettingsStore,
         DecklistDeckImportService decklistImport,
         DecklistExportService decklistExport,
         IDeckPdfExporter pdfExporter)
@@ -28,6 +30,7 @@ public sealed class DesktopServices
         DeckService = deckService;
         ImageSource = imageSource;
         ImageCacheInventory = imageCacheInventory;
+        WindowSettingsStore = windowSettingsStore;
         DecklistImport = decklistImport;
         DecklistExport = decklistExport;
         PdfExporter = pdfExporter;
@@ -42,6 +45,8 @@ public sealed class DesktopServices
     public ICardImageSource ImageSource { get; }
 
     public ICardImageCacheInventory ImageCacheInventory { get; }
+
+    public JsonFileWindowPlacementStore WindowSettingsStore { get; }
 
     public DecklistDeckImportService DecklistImport { get; }
 
@@ -58,6 +63,7 @@ public sealed class DesktopServices
         }
 
         var dataDirectory = Path.Combine(applicationDataDirectory, "DeckBuilder");
+        var windowSettingsStore = new JsonFileWindowPlacementStore(Path.Combine(dataDirectory, "window.json"));
         var cardHttpClient = CreateScryfallClient();
         var imageHttpClient = CreateScryfallClient();
         imageHttpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("image/*"));
@@ -84,9 +90,10 @@ public sealed class DesktopServices
             deckService,
             imageSource,
             imageSource,
+            windowSettingsStore,
             new DecklistDeckImportService(importService, cardCatalog),
-            new DecklistExportService(formatRegistry, cardCatalog),
-            new PdfSharpDeckPdfExporter(cardCatalog, imageSource));
+            new DecklistExportService(formatRegistry),
+            new PdfSharpDeckPdfExporter(imageSource));
     }
 
     private static HttpClient CreateScryfallClient()

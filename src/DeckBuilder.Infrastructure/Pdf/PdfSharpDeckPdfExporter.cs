@@ -1,4 +1,3 @@
-using DeckBuilder.Application.Cards;
 using DeckBuilder.Application.Images;
 using DeckBuilder.Application.Pdf;
 using DeckBuilder.Domain.Cards;
@@ -8,9 +7,7 @@ using PdfSharp.Pdf;
 
 namespace DeckBuilder.Infrastructure.Pdf;
 
-public sealed class PdfSharpDeckPdfExporter(
-    ICardCatalog cardCatalog,
-    ICardImageSource imageSource) : IDeckPdfExporter
+public sealed class PdfSharpDeckPdfExporter(ICardImageSource imageSource) : IDeckPdfExporter
 {
     private const int ImagesPerRow = 3;
     private const int ImagesPerColumn = 3;
@@ -34,21 +31,55 @@ public sealed class PdfSharpDeckPdfExporter(
         var images = new List<XImage>();
         var imageStreams = new List<MemoryStream>();
         var graphics = new List<XGraphics>();
+        var imagesByFace = new Dictionary<CardFaceId, XImage>();
 
         try
         {
             var slotIndex = 0;
             foreach (var entry in deck.Entries)
             {
-                var card = await cardCatalog.GetByIdAsync(entry.CardId, cancellationToken)
-                    ?? throw new InvalidDataException($"Card '{entry.CardId}' was not found for PDF export.");
+                var snapshot = entry.Snapshot
+                    ?? throw new InvalidDataException(
+                        $"Card '{entry.CardId}' has no saved card metadata for offline PDF export.");
+
+                for (var faceIndex = 0; faceIndex < snapshot.FaceNames.Count; faceIndex++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var faceId = new CardFaceId(entry.CardId, faceIndex);
+                    if (imagesByFace.ContainsKey(faceId))
+                    {
+                        continue;
+                    }
+
+                    await using var imageStream = await imageSource.TryGetCachedImageAsync(
+                        faceId,
+                        CardImageVariant.HighResolution,
+                        cancellationToken);
+                    if (imageStream is null)
+                    {
+                        throw new InvalidDataException(
+                            $"No cached high-resolution image is available for '{snapshot.Name}' face " +
+                            $"'{snapshot.FaceNames[faceIndex]}'. Add the card while online before exporting.");
+                    }
+
+                    var imageData = await ReadImageAsync(imageStream, cancellationToken);
+                    var pdfImageStream = new MemoryStream(
+                        imageData,
+                        0,
+                        imageData.Length,
+                        writable: false,
+                        publiclyVisible: true);
+                    imageStreams.Add(pdfImageStream);
+                    var image = XImage.FromStream(pdfImageStream);
+                    images.Add(image);
+                    imagesByFace.Add(faceId, image);
+                }
 
                 for (var copy = 0; copy < entry.Quantity; copy++)
                 {
-                    foreach (var face in card.Faces)
+                    for (var faceIndex = 0; faceIndex < snapshot.FaceNames.Count; faceIndex++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-
                         if (slotIndex % ImagesPerPage == 0)
                         {
                             var page = document.AddPage();
@@ -57,21 +88,8 @@ public sealed class PdfSharpDeckPdfExporter(
                             graphics.Add(XGraphics.FromPdfPage(page));
                         }
 
-                        using var imageStream = await imageSource.GetImageAsync(
-                            face.Id,
-                            CardImageVariant.HighResolution,
-                            cancellationToken);
-                        var imageData = await ReadImageAsync(imageStream, cancellationToken);
-                        var pdfImageStream = new MemoryStream(
-                            imageData,
-                            0,
-                            imageData.Length,
-                            writable: false,
-                            publiclyVisible: true);
-                        imageStreams.Add(pdfImageStream);
-                        var image = XImage.FromStream(pdfImageStream);
-                        images.Add(image);
-                        DrawImageInSlot(graphics[^1], image, slotIndex % ImagesPerPage);
+                        var faceId = new CardFaceId(entry.CardId, faceIndex);
+                        DrawImageInSlot(graphics[^1], imagesByFace[faceId], slotIndex % ImagesPerPage);
                         slotIndex++;
                     }
                 }

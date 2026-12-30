@@ -32,13 +32,15 @@ public sealed class DecklistDeckImportService(
         for (var index = 0; index < parsed.Entries.Count; index++)
         {
             var entry = parsed.Entries[index];
-            var criteria = new CardSearchCriteria([entry.CardName], CardNameMatchMode.Equals);
             var matches = cachedCards?
-                .Where(card => criteria.MatchesName(card.Name))
+                .Where(card => card.Name.Equals(entry.CardName, StringComparison.OrdinalIgnoreCase))
                 .ToArray() ?? [];
             if (matches.Length == 0)
             {
-                matches = (await cardCatalog.SearchAsync(criteria, cancellationToken)).ToArray();
+                var criteria = new CardSearchCriteria([entry.CardName]);
+                matches = (await cardCatalog.SearchAsync(criteria, cancellationToken))
+                    .Where(card => card.Name.Equals(entry.CardName, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
             }
 
             if (matches.Length == 0)
@@ -55,7 +57,7 @@ public sealed class DecklistDeckImportService(
             {
                 var card = matches[0];
                 resolvedCards.Add(card);
-                updatedDeck = updatedDeck.AddCard(card.Id, entry.Quantity);
+                updatedDeck = updatedDeck.AddCard(card, entry.Quantity);
             }
 
             progress?.Report(new DeckImportProgress(

@@ -32,6 +32,35 @@ public sealed class CardSearchApiTests
     }
 
     [Fact]
+    public async Task Search_passes_optional_legality_format_to_card_catalog()
+    {
+        var catalog = new FakeCardCatalog(CreateCard("card-1", "Seal of Fire"));
+        using var factory = CreateFactory(catalog);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/cards/search?name=Seal&legality=Modern");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(CardLegalityFormat.Modern, Assert.Single(catalog.SearchCalls).LegalityFormat);
+    }
+
+    [Fact]
+    public async Task Search_passes_the_selected_search_field_to_card_catalog()
+    {
+        var catalog = new FakeCardCatalog(
+            CreateCard("card-1", "Seal of Fire", "Deals 2 damage to any target."));
+        using var factory = CreateFactory(catalog);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/cards/search?name=damage&field=RulesText");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(CardSearchField.RulesText, Assert.Single(catalog.SearchCalls).SearchField);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("Seal of Fire", Assert.Single(document.RootElement.EnumerateArray()).GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task Search_requires_at_least_one_non_empty_name_term()
     {
         var catalog = new FakeCardCatalog();
@@ -52,10 +81,10 @@ public sealed class CardSearchApiTests
                 services.AddSingleton<ICardCatalog>(catalog);
             }));
 
-    private static Card CreateCard(string id, string name)
+    private static Card CreateCard(string id, string name, string? oracleText = null)
     {
         var cardId = new CardId(id);
-        return new Card(cardId, name, [new CardFace(new CardFaceId(cardId, 0), name)]);
+        return new Card(cardId, name, [new CardFace(new CardFaceId(cardId, 0), name)], oracleText: oracleText);
     }
 
     private sealed class FakeCardCatalog(params Card[] cards) : ICardCatalog
@@ -68,7 +97,7 @@ public sealed class CardSearchApiTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             SearchCalls.Add(criteria);
-            IReadOnlyList<Card> results = cards.Where(card => criteria.MatchesName(card.Name)).ToArray();
+            IReadOnlyList<Card> results = cards.Where(criteria.Matches).ToArray();
             return Task.FromResult(results);
         }
 

@@ -53,8 +53,9 @@ var app = builder.Build();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/api/cards/search", async (
     string[]? name,
-    CardNameMatchMode? matchMode,
+    CardSearchField? field,
     SearchTermCombination? combination,
+    CardLegalityFormat? legality,
     ICardCatalog cardCatalog,
     CancellationToken cancellationToken) =>
 {
@@ -62,14 +63,15 @@ app.MapGet("/api/cards/search", async (
     {
         return Results.ValidationProblem(new Dictionary<string, string[]>
         {
-            ["name"] = ["At least one non-empty name search term is required."]
+            ["name"] = ["At least one non-empty search term is required."]
         });
     }
 
     var criteria = new CardSearchCriteria(
         name,
-        matchMode ?? CardNameMatchMode.Contains,
-        combination ?? SearchTermCombination.Any);
+        field ?? CardSearchField.CardName,
+        combination ?? SearchTermCombination.Any,
+        legality);
 
     var cards = await cardCatalog.SearchAsync(criteria, cancellationToken);
     return Results.Ok(cards.Select(CardSearchResponse.FromDomain));

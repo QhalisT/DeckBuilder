@@ -4,7 +4,11 @@ namespace DeckBuilder.Domain.Decks;
 
 public sealed record DeckEntry
 {
-    public DeckEntry(CardId cardId, int quantity, CardPrintingId? printingId = null)
+    public DeckEntry(
+        CardId cardId,
+        int quantity,
+        CardPrintingId? printingId = null,
+        CardSnapshot? snapshot = null)
     {
         ArgumentNullException.ThrowIfNull(cardId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
@@ -17,6 +21,7 @@ public sealed record DeckEntry
         CardId = cardId;
         Quantity = quantity;
         PrintingId = printingId;
+        Snapshot = snapshot;
     }
 
     public CardId CardId { get; }
@@ -24,4 +29,6 @@ public sealed record DeckEntry
     public int Quantity { get; }
 
     public CardPrintingId? PrintingId { get; }
+
+    public CardSnapshot? Snapshot { get; }
 }

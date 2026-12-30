@@ -36,9 +36,22 @@ public sealed class Deck
 
     public Deck Rename(string name) => new(Id, name, _entries);
 
-    public Deck AddCard(CardId cardId, int quantity = 1, CardPrintingId? printingId = null)
+    public Deck AddCard(Card card, int quantity = 1, CardPrintingId? printingId = null)
     {
-        var addedEntry = new DeckEntry(cardId, quantity, printingId);
+        ArgumentNullException.ThrowIfNull(card);
+        return AddCard(card.Id, quantity, printingId, CardSnapshot.FromCard(card));
+    }
+
+    public Deck AddCard(CardId cardId, int quantity = 1, CardPrintingId? printingId = null) =>
+        AddCard(cardId, quantity, printingId, snapshot: null);
+
+    private Deck AddCard(
+        CardId cardId,
+        int quantity,
+        CardPrintingId? printingId,
+        CardSnapshot? snapshot)
+    {
+        var addedEntry = new DeckEntry(cardId, quantity, printingId, snapshot);
         var updatedEntries = _entries.ToList();
         var index = updatedEntries.FindIndex(entry =>
             entry.CardId == addedEntry.CardId && entry.PrintingId == addedEntry.PrintingId);
@@ -53,7 +66,8 @@ public sealed class Deck
             updatedEntries[index] = new DeckEntry(
                 existingEntry.CardId,
                 checked(existingEntry.Quantity + addedEntry.Quantity),
-                existingEntry.PrintingId);
+                existingEntry.PrintingId,
+                addedEntry.Snapshot ?? existingEntry.Snapshot);
         }
 
         return new Deck(Id, Name, updatedEntries);
@@ -62,8 +76,7 @@ public sealed class Deck
     public Deck SetQuantity(CardId cardId, int quantity, CardPrintingId? printingId = null)
     {
         var replacement = new DeckEntry(cardId, quantity, printingId);
-        var updatedEntries = _entries.ToList();
-        var index = updatedEntries.FindIndex(entry =>
+        var index = _entries.ToList().FindIndex(entry =>
             entry.CardId == replacement.CardId && entry.PrintingId == replacement.PrintingId);
 
         if (index < 0)
@@ -71,7 +84,12 @@ public sealed class Deck
             throw new KeyNotFoundException("The card is not in this deck.");
         }
 
-        updatedEntries[index] = replacement;
+        var updatedEntries = _entries.ToList();
+        updatedEntries[index] = new DeckEntry(
+            replacement.CardId,
+            replacement.Quantity,
+            replacement.PrintingId,
+            updatedEntries[index].Snapshot);
         return new Deck(Id, Name, updatedEntries);
     }
 

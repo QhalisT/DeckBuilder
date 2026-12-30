@@ -18,13 +18,15 @@ public sealed class JsonFileDeckRepositoryTests
             var service = new DeckService(repository);
             var deck = await service.CreateAsync("Test deck");
             var cardId = new CardId("card-1");
+            var card = new Card(cardId, "Lightning Bolt", [new CardFace(new CardFaceId(cardId, 0), "Lightning Bolt")]);
 
-            var updated = await service.AddCardAsync(deck.Id, cardId, 4);
+            var updated = await service.AddCardAsync(deck.Id, card, 4);
             var reloaded = await repository.GetByIdAsync(deck.Id);
 
             Assert.NotNull(reloaded);
             Assert.Equal(updated.Name, reloaded.Name);
             Assert.Equal(4, Assert.Single(reloaded.Entries).Quantity);
+            Assert.Equal("Lightning Bolt", Assert.Single(reloaded.Entries).Snapshot?.Name);
             Assert.Single(await repository.ListAsync());
         }
         finally

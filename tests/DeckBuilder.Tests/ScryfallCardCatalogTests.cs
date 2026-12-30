@@ -94,7 +94,7 @@ public sealed class ScryfallCardCatalogTests
         var catalog = new ScryfallCardCatalog(httpClient);
 
         var cards = await catalog.SearchAsync(
-            new CardSearchCriteria(["Seal", "Edict"], nameTermCombination: SearchTermCombination.All));
+            new CardSearchCriteria(["Seal", "Edict"], termCombination: SearchTermCombination.All));
 
         var card = Assert.Single(cards);
         Assert.Equal("Seal of the Edict", card.Name);
@@ -102,6 +102,68 @@ public sealed class ScryfallCardCatalogTests
         Assert.True(Stopwatch.GetElapsedTime(requestTimes[0], requestTimes[1]) >= TimeSpan.FromMilliseconds(500));
         Assert.Contains("name%3A%22Seal%22", requests[0].AbsoluteUri, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("and", Uri.UnescapeDataString(requests[0].Query), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Search_combines_name_terms_with_a_format_legality_filter()
+    {
+        var requests = new List<Uri>();
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            requests.Add(request.RequestUri!);
+            return Task.FromResult(JsonResponse("""{"has_more":false,"data":[]}"""));
+        });
+        using var httpClient = CreateClient(handler);
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        await catalog.SearchAsync(new CardSearchCriteria(
+            ["Seal", "Edict"],
+            termCombination: SearchTermCombination.Any,
+            legalityFormat: CardLegalityFormat.Modern));
+
+        var query = Uri.UnescapeDataString(Assert.Single(requests).Query);
+        Assert.Contains("(name:\"Seal\" or name:\"Edict\") legal:modern", query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Search_uses_rules_text_query_and_combines_face_oracle_text()
+    {
+        const string responseBody = """
+            {
+              "has_more": false,
+              "data": [
+                {
+                  "id": "printing-1",
+                  "oracle_id": "oracle-1",
+                  "name": "Front // Back",
+                  "set": "tst",
+                  "collector_number": "12",
+                  "lang": "en",
+                  "card_faces": [
+                    { "name": "Front", "oracle_text": "When this enters, sacrifice a creature." },
+                    { "name": "Back", "oracle_text": "Flying" }
+                  ]
+                }
+              ]
+            }
+            """;
+        var requests = new List<Uri>();
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            requests.Add(request.RequestUri!);
+            return Task.FromResult(JsonResponse(responseBody));
+        });
+        using var httpClient = CreateClient(handler);
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        var card = Assert.Single(await catalog.SearchAsync(new CardSearchCriteria(
+            ["sacrifice", "flying"],
+            CardSearchField.RulesText,
+            SearchTermCombination.All)));
+
+        Assert.Contains("sacrifice", card.OracleText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("flying", card.OracleText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("oracle%3A%22sacrifice%22", Assert.Single(requests).AbsoluteUri, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

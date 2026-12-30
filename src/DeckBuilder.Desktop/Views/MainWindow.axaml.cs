@@ -8,25 +8,35 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using DeckBuilder.Application.Decklists;
 using DeckBuilder.Application.Images;
 using DeckBuilder.Domain.Cards;
 using DeckBuilder.Domain.Decks;
 using DeckBuilder.Domain.Search;
+using DeckBuilder.Application.Search;
 using DeckBuilder.Desktop.Services;
+using DeckBuilder.Infrastructure.Settings;
 
 namespace DeckBuilder.Desktop.Views;
 
 public sealed partial class MainWindow : Window
 {
     private readonly DesktopServices _services;
+    private readonly JsonFileWindowPlacementStore _windowSettingsStore;
     private readonly Dictionary<CardId, Card> _cardCache = [];
     private Deck? _currentDeck;
+    private WindowPlacementSettings? _lastNormalWindowPlacement;
     private DeckListItem? _renamingDeck;
     private bool _isRefreshingDeckList;
+    private bool _isRestoringWindowPlacement;
     private bool _isDeckOperationInProgress;
+    private bool _isSearchInProgress;
+    private bool _isSearchCriteriaReady;
     private CancellationTokenSource? _deckOperationCancellation;
+    private CancellationTokenSource? _searchCriteriaChangeCancellation;
     private CancellationTokenSource? _previewLoadCancellation;
     private CancellationTokenSource? _deckTooltipLoadCancellation;
     private readonly List<Bitmap> _selectedCardPreviewBitmaps = [];
@@ -39,15 +49,25 @@ public sealed partial class MainWindow : Window
     public MainWindow(DesktopServices services)
     {
         _services = services;
+        _windowSettingsStore = services.WindowSettingsStore;
         InitializeComponent();
-        Opened += async (_, _) => await RunUiActionAsync(async () =>
+        Opened += async (_, _) =>
         {
-            await LoadCachedCardMetadataAsync();
-            await LoadDecksAsync();
-        });
+            _isSearchCriteriaReady = true;
+            RestoreWindowPlacement();
+            await RunUiActionAsync(async () =>
+            {
+                await LoadCachedCardMetadataAsync();
+                await LoadDecksAsync();
+            });
+        };
+        PositionChanged += (_, _) => RememberNormalWindowPlacement();
+        SizeChanged += (_, _) => RememberNormalWindowPlacement();
+        Closing += (_, _) => SaveWindowPlacement();
         Closed += (_, _) =>
         {
             _deckOperationCancellation?.Cancel();
+            CancelPendingSearchCriteriaChange();
             _previewLoadCancellation?.Cancel();
             _deckTooltipLoadCancellation?.Cancel();
             _deckTooltipLoadCancellation?.Dispose();
@@ -56,6 +76,87 @@ public sealed partial class MainWindow : Window
             DisposePreviewBitmaps();
             DisposeDeckTooltipBitmaps();
         };
+    }
+
+    private void RestoreWindowPlacement()
+    {
+        try
+        {
+            var settings = _windowSettingsStore.Load();
+            if (settings is null)
+            {
+                return;
+            }
+
+            var position = new PixelPoint(settings.X, settings.Y);
+            var screens = Screens.All;
+            if (screens.Count > 0 && !screens.Any(screen => screen.WorkingArea.Contains(position)))
+            {
+                SetStatus("Saved window position is no longer on a connected screen; using the default position.");
+                return;
+            }
+
+            _isRestoringWindowPlacement = true;
+            Width = settings.Width;
+            Height = settings.Height;
+            Position = position;
+            _lastNormalWindowPlacement = settings with { IsMaximized = false };
+            if (settings.IsMaximized)
+            {
+                WindowState = WindowState.Maximized;
+            }
+        }
+        catch (Exception exception) when (exception is
+            IOException or
+            UnauthorizedAccessException or
+            InvalidDataException or
+            JsonException)
+        {
+            SetStatus($"Could not restore window settings: {exception.Message}", isError: true);
+        }
+        finally
+        {
+            _isRestoringWindowPlacement = false;
+        }
+    }
+
+    private void RememberNormalWindowPlacement()
+    {
+        if (_isRestoringWindowPlacement || WindowState != WindowState.Normal)
+        {
+            return;
+        }
+
+        var bounds = Bounds;
+        var settings = new WindowPlacementSettings(
+            Position.X,
+            Position.Y,
+            bounds.Width,
+            bounds.Height,
+            IsMaximized: false);
+        if (settings.HasValidBounds)
+        {
+            _lastNormalWindowPlacement = settings;
+        }
+    }
+
+    private void SaveWindowPlacement()
+    {
+        try
+        {
+            RememberNormalWindowPlacement();
+            var settings = _lastNormalWindowPlacement
+                ?? new WindowPlacementSettings(Position.X, Position.Y, Bounds.Width, Bounds.Height, false);
+            _windowSettingsStore.Save(settings with { IsMaximized = WindowState == WindowState.Maximized });
+        }
+        catch (Exception exception) when (exception is
+            IOException or
+            UnauthorizedAccessException or
+            InvalidDataException or
+            ArgumentException)
+        {
+            SetStatus($"Could not save window settings: {exception.Message}", isError: true);
+        }
     }
 
     private async void CreateDeck_Click(object? sender, RoutedEventArgs e) =>
@@ -226,15 +327,125 @@ public sealed partial class MainWindow : Window
     private async void Search_Click(object? sender, RoutedEventArgs e) =>
         await RunUiActionAsync(async () =>
         {
-            var terms = (SearchTermsBox.Text ?? string.Empty)
-                .Split([',', '\n', '|'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            var criteria = new CardSearchCriteria(
-                terms,
-                Enum.Parse<CardNameMatchMode>(SelectedTag(MatchModeBox), ignoreCase: true),
-                Enum.Parse<SearchTermCombination>(SelectedTag(CombinationBox), ignoreCase: true));
-            var cards = await _services.CardCatalog.SearchAsync(criteria);
-            SearchResults.ItemsSource = cards;
-            SetStatus($"Found {cards.Count} card(s).");
+            CancelPendingSearchCriteriaChange();
+            if (_isSearchInProgress)
+            {
+                return;
+            }
+
+            _isSearchInProgress = true;
+            SearchButton.IsEnabled = false;
+            ClearSearchButton.IsEnabled = false;
+            SearchTermsBox.IsEnabled = false;
+            SearchFieldBox.IsEnabled = false;
+            CombinationBox.IsEnabled = false;
+            LegalityBox.IsEnabled = false;
+            try
+            {
+                ClearSearchPreview();
+                var terms = CardSearchTermParser.Parse(SearchTermsBox.Text ?? string.Empty);
+                var criteria = new CardSearchCriteria(
+                    terms,
+                    Enum.Parse<CardSearchField>(SelectedTag(SearchFieldBox), ignoreCase: true),
+                    Enum.Parse<SearchTermCombination>(SelectedTag(CombinationBox), ignoreCase: true),
+                    Enum.Parse<CardLegalityFormat>(SelectedTag(LegalityBox), ignoreCase: true));
+                var searchTask = _services.CardCatalog.SearchAsync(criteria);
+                if (await Task.WhenAny(searchTask, Task.Delay(TimeSpan.FromMilliseconds(200))) != searchTask)
+                {
+                    SearchProgressBar.IsVisible = true;
+                    SearchProgressText.IsVisible = true;
+                }
+
+                var cards = await searchTask;
+                SearchResults.ItemsSource = cards;
+                ClearSearchPreview();
+                SetStatus($"Found {cards.Count} card(s).");
+            }
+            finally
+            {
+                SearchProgressBar.IsVisible = false;
+                SearchProgressText.IsVisible = false;
+                SearchButton.IsEnabled = true;
+                ClearSearchButton.IsEnabled = true;
+                SearchTermsBox.IsEnabled = true;
+                SearchFieldBox.IsEnabled = true;
+                CombinationBox.IsEnabled = true;
+                LegalityBox.IsEnabled = true;
+                _isSearchInProgress = false;
+            }
+        });
+
+    private void SearchCriteria_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_isSearchCriteriaReady || _isSearchInProgress)
+        {
+            return;
+        }
+
+        CancelPendingSearchCriteriaChange();
+        var cancellation = new CancellationTokenSource();
+        _searchCriteriaChangeCancellation = cancellation;
+        _ = SearchAfterCriteriaChangeAsync(cancellation);
+    }
+
+    private async Task SearchAfterCriteriaChangeAsync(CancellationTokenSource cancellation)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(150), cancellation.Token);
+            if (string.IsNullOrWhiteSpace(SearchTermsBox.Text))
+            {
+                ClearSearch_Click(this, new RoutedEventArgs());
+            }
+            else
+            {
+                Search_Click(this, new RoutedEventArgs());
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_searchCriteriaChangeCancellation, cancellation))
+            {
+                _searchCriteriaChangeCancellation = null;
+            }
+
+            cancellation.Dispose();
+        }
+    }
+
+    private void SearchTermsBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (_isSearchInProgress)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(SearchTermsBox.Text))
+        {
+            ClearSearch_Click(sender, e);
+            return;
+        }
+
+        Search_Click(sender, e);
+    }
+
+    private async void ClearSearch_Click(object? sender, RoutedEventArgs e) =>
+        await RunUiActionAsync(() =>
+        {
+            CancelPendingSearchCriteriaChange();
+            SearchResults.ItemsSource = null;
+            ClearSearchPreview();
+            SetStatus("Search results cleared.");
+            return Task.CompletedTask;
         });
 
     private async void AddCard_Click(object? sender, RoutedEventArgs e) =>
@@ -271,7 +482,7 @@ public sealed partial class MainWindow : Window
                 var updatedDeck = deck;
                 foreach (var card in cards)
                 {
-                    updatedDeck = updatedDeck.AddCard(card.Id);
+                    updatedDeck = updatedDeck.AddCard(card);
                     _cardCache[card.Id] = card;
                 }
 
@@ -434,10 +645,24 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            await using var pdf = await _services.PdfExporter.ExportAsync(deck);
-            await using var output = await file.OpenWriteAsync();
-            await pdf.CopyToAsync(output);
-            SetStatus($"Exported '{deck.Name}' to PDF.");
+            await using (var pdf = await _services.PdfExporter.ExportAsync(deck))
+            await using (var output = await file.OpenWriteAsync())
+            {
+                await pdf.CopyToAsync(output);
+                await output.FlushAsync();
+            }
+
+            if (!file.Path.IsFile)
+            {
+                throw new InvalidOperationException("The exported PDF is not available as a local file.");
+            }
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = file.Path.LocalPath,
+                UseShellExecute = true
+            });
+            SetStatus($"Exported and opened '{deck.Name}.pdf'.");
         });
 
     private async void OpenImageCache_Click(object? sender, RoutedEventArgs e) =>
@@ -822,6 +1047,7 @@ public sealed partial class MainWindow : Window
         catch (Exception exception) when (exception is
             IOException or
             UnauthorizedAccessException or
+            Win32Exception or
             HttpRequestException or
             ArgumentException or
             InvalidOperationException)
@@ -855,6 +1081,13 @@ public sealed partial class MainWindow : Window
         SelectedCardPreviewPanel.IsVisible = false;
         SelectedCardPreviewMessage.Text = message;
         SelectedCardPreviewMessage.IsVisible = true;
+    }
+
+    private void ClearSearchPreview()
+    {
+        _previewLoadCancellation?.Cancel();
+        _previewLoadCancellation = null;
+        ClearSelectedCardPreview("Select exactly one card to preview.");
     }
 
     private void SetSelectedCardPreviewBitmaps(IReadOnlyList<Bitmap> bitmaps)
@@ -1147,9 +1380,14 @@ public sealed partial class MainWindow : Window
     {
         Avalonia.Markup.Xaml.AvaloniaXamlLoader.Load(this);
         FormatBox = GetNamedControl<ComboBox>("FormatBox");
-        MatchModeBox = GetNamedControl<ComboBox>("MatchModeBox");
+        SearchFieldBox = GetNamedControl<ComboBox>("SearchFieldBox");
         CombinationBox = GetNamedControl<ComboBox>("CombinationBox");
+        LegalityBox = GetNamedControl<ComboBox>("LegalityBox");
         SearchTermsBox = GetNamedControl<TextBox>("SearchTermsBox");
+        SearchButton = GetNamedControl<Button>("SearchButton");
+        ClearSearchButton = GetNamedControl<Button>("ClearSearchButton");
+        SearchProgressBar = GetNamedControl<ProgressBar>("SearchProgressBar");
+        SearchProgressText = GetNamedControl<TextBlock>("SearchProgressText");
         DeckList = GetNamedControl<ListBox>("DeckList");
         SearchResults = GetNamedControl<ListBox>("SearchResults");
         MainContentPanel = GetNamedControl<Grid>("MainContentPanel");
@@ -1162,6 +1400,13 @@ public sealed partial class MainWindow : Window
         DeckSummary = GetNamedControl<TextBlock>("DeckSummary");
         StatusText = GetNamedControl<TextBlock>("StatusText");
         DeckEntriesPanel = GetNamedControl<StackPanel>("DeckEntriesPanel");
+    }
+
+    private void CancelPendingSearchCriteriaChange()
+    {
+        var cancellation = _searchCriteriaChangeCancellation;
+        _searchCriteriaChangeCancellation = null;
+        cancellation?.Cancel();
     }
 
     private T GetNamedControl<T>(string name) where T : Control =>

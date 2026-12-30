@@ -13,7 +13,7 @@ A C# application for creating and editing Magic: The Gathering decks, with deskt
 - API health check: `GET /health`
 - Search cards: `GET /api/cards/search?name=Seal&name=Edict`
 
-Card search defaults to case-insensitive `Contains` matching with `Any` term combination. Set `matchMode` to `Equals` or `StartsWith`, and `combination` to `All` when every name term must match. Results include card identity, face names, and the printing returned by Scryfall for each unique card.
+Card search defaults to case-insensitive `Contains` matching on card names with `Any` term combination. Set `field=RulesText` to search Oracle rules text, or `combination=All` to require every term. Results include card identity, face names, and the printing returned by Scryfall for each unique card.
 
 ## Decklists
 
@@ -23,9 +23,9 @@ The application supports `one-name-per-line`, `quantity-name`, and `deckstats` d
 
 Run `dotnet run --project src/DeckBuilder.Desktop` to start the Avalonia
 desktop application. Create or select a local deck, search by one or more card
-names, select multiple results to add them together, and preview an image when
-exactly one result is selected. If a card image is unavailable, the desktop
-shows a 672 × 936 placeholder. Deck edits are saved immediately. The toolbar
+names or rules-text terms, select multiple results to add them together, and
+preview an image when exactly one result is selected. If a card image is
+unavailable, the desktop shows a 672 × 936 placeholder. Deck edits are saved immediately. The toolbar
 also provides decklist import/export and PDF generation. Use **Image cache...**
 for the secondary cache inventory, preview, and selected-image refresh
 workflow.

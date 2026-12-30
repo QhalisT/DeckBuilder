@@ -85,6 +85,29 @@ public sealed class DomainModelTests
     }
 
     [Fact]
+    public void Deck_card_metadata_is_preserved_when_quantities_change()
+    {
+        var cardId = new CardId("card-1");
+        var card = new Card(
+            cardId,
+            "Transforming card",
+            [
+                new CardFace(new CardFaceId(cardId, 0), "Front face"),
+                new CardFace(new CardFaceId(cardId, 1), "Back face")
+            ]);
+
+        var deck = new Deck(new DeckId("deck-1"), "Test deck")
+            .AddCard(card, 2)
+            .AddCard(card, 1)
+            .SetQuantity(cardId, 3);
+
+        var entry = Assert.Single(deck.Entries);
+        Assert.Equal(3, entry.Quantity);
+        Assert.Equal("Transforming card", entry.Snapshot?.Name);
+        Assert.Equal(["Front face", "Back face"], entry.Snapshot?.FaceNames);
+    }
+
+    [Fact]
     public void Search_matches_any_name_term_by_default_case_insensitively()
     {
         var criteria = new CardSearchCriteria(["Seal", "Edict"]);
@@ -97,15 +120,38 @@ public sealed class DomainModelTests
     [Fact]
     public void Search_can_require_all_name_terms()
     {
-        var criteria = new CardSearchCriteria(["Seal", "Order"], nameTermCombination: SearchTermCombination.All);
+        var criteria = new CardSearchCriteria(["Seal", "Order"], termCombination: SearchTermCombination.All);
 
         Assert.True(criteria.MatchesName("Seal of the New Order"));
         Assert.False(criteria.MatchesName("Seal of Fire"));
     }
 
     [Fact]
+    public void Search_matches_rules_text_instead_of_card_name()
+    {
+        var cardId = new CardId("card-1");
+        var card = new Card(
+            cardId,
+            "Seal of Fire",
+            [new CardFace(new CardFaceId(cardId, 0), "Seal of Fire")],
+            oracleText: "Deals 2 damage to any target.");
+        var criteria = new CardSearchCriteria(["damage"], CardSearchField.RulesText);
+
+        Assert.True(criteria.Matches(card));
+        Assert.False(new CardSearchCriteria(["damage"]).Matches(card));
+        Assert.False(new CardSearchCriteria(["Seal of Fire"], CardSearchField.RulesText).Matches(card));
+    }
+
+    [Fact]
     public void Search_rejects_empty_terms()
     {
         Assert.Throws<ArgumentException>(() => new CardSearchCriteria(["Seal", " "]));
+    }
+
+    [Fact]
+    public void Search_rejects_an_unknown_legality_format()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new CardSearchCriteria(["Seal"], legalityFormat: (CardLegalityFormat)999));
     }
 }

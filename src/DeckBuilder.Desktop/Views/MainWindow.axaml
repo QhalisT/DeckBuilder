@@ -103,17 +103,39 @@
         <Grid RowDefinitions="Auto,Auto,*">
           <TextBlock Text="Search cards" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10" />
           <WrapPanel Grid.Row="1" Margin="0,0,0,10">
-            <TextBox x:Name="SearchTermsBox" PlaceholderText="Names separated by commas (e.g. Seal, Edict)" Width="360" Margin="0,0,8,0" />
-            <ComboBox x:Name="MatchModeBox" Width="125" SelectedIndex="0" Margin="0,0,8,0">
-              <ComboBoxItem Content="Contains" Tag="Contains" />
-              <ComboBoxItem Content="Equals" Tag="Equals" />
-              <ComboBoxItem Content="Starts with" Tag="StartsWith" />
+            <TextBox x:Name="SearchTermsBox" PlaceholderText="Names separated by commas (e.g. Seal, &quot;Seal of Fire&quot;)" Width="360" Margin="0,0,8,0" KeyDown="SearchTermsBox_KeyDown" />
+            <ComboBox x:Name="SearchFieldBox" Width="125" SelectedIndex="0" Margin="0,0,8,0" SelectionChanged="SearchCriteria_SelectionChanged">
+              <ComboBoxItem Content="Card name" Tag="CardName" />
+              <ComboBoxItem Content="Rules text" Tag="RulesText" />
             </ComboBox>
             <ComboBox x:Name="CombinationBox" Width="110" SelectedIndex="0" Margin="0,0,8,0">
               <ComboBoxItem Content="Any term" Tag="Any" />
               <ComboBoxItem Content="All terms" Tag="All" />
             </ComboBox>
-            <Button Content="Search" Click="Search_Click" />
+            <TextBlock Text="Legal in" VerticalAlignment="Center" Margin="0,0,4,0" />
+            <ComboBox x:Name="LegalityBox" Width="125" SelectedIndex="0" Margin="0,0,8,0" SelectionChanged="SearchCriteria_SelectionChanged">
+              <ComboBoxItem Content="Commander" Tag="Commander" />
+              <ComboBoxItem Content="Modern" Tag="Modern" />
+              <ComboBoxItem Content="Standard" Tag="Standard" />
+            </ComboBox>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button x:Name="SearchButton" Content="Search" Click="Search_Click" />
+              <ProgressBar
+                  x:Name="SearchProgressBar"
+                  Width="64"
+                  Height="8"
+                  IsIndeterminate="True"
+                  IsVisible="False"
+                  VerticalAlignment="Center"
+                  Margin="6,0,0,0" />
+              <TextBlock
+                  x:Name="SearchProgressText"
+                  Text="Searching…"
+                  IsVisible="False"
+                  VerticalAlignment="Center"
+                  Foreground="#334155" />
+            </StackPanel>
+            <Button x:Name="ClearSearchButton" Content="Clear" Click="ClearSearch_Click" Margin="8,0,0,0" />
           </WrapPanel>
           <Grid Grid.Row="2" RowDefinitions="*,Auto,230">
             <ListBox

@@ -17,7 +17,7 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
     {
         ArgumentNullException.ThrowIfNull(criteria);
 
-        var query = BuildNameQuery(criteria);
+        var query = BuildSearchQuery(criteria);
         var cards = new List<Card>();
         var page = 1;
         bool hasMore;
@@ -49,7 +49,7 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
             foreach (var item in data.EnumerateArray())
             {
                 var card = ReadCard(item);
-                if (criteria.MatchesName(card.Name))
+                if (criteria.Matches(card))
                 {
                     cards.Add(card);
                 }
@@ -118,19 +118,28 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
         return data.GetArrayLength() == 0 ? null : ReadCard(data[0]);
     }
 
-    private static string BuildNameQuery(CardSearchCriteria criteria)
+    private static string BuildSearchQuery(CardSearchCriteria criteria)
     {
-        var separator = criteria.NameTermCombination switch
+        var field = criteria.SearchField switch
+        {
+            CardSearchField.CardName => "name",
+            CardSearchField.RulesText => "oracle",
+            _ => throw new ArgumentOutOfRangeException(nameof(criteria))
+        };
+        var separator = criteria.TermCombination switch
         {
             SearchTermCombination.Any => " or ",
             SearchTermCombination.All => " and ",
             _ => throw new ArgumentOutOfRangeException(nameof(criteria))
         };
 
-        var terms = criteria.NameTerms.Select(term =>
-            $"name:\"{term.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"");
+        var terms = criteria.SearchTerms.Select(term =>
+            $"{field}:\"{term.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"");
 
-        return string.Join(separator, terms);
+        var searchQuery = string.Join(separator, terms);
+        return criteria.LegalityFormat is { } legalityFormat
+            ? $"({searchQuery}) legal:{legalityFormat.ToString().ToLowerInvariant()}"
+            : searchQuery;
     }
 
     private static async Task<HttpRequestException> CreateProviderExceptionAsync(
@@ -155,6 +164,7 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
         var cardId = new CardId(cardIdValue);
         var name = GetRequiredString(item, "name");
         var faceNames = ReadFaceNames(item, name);
+        var oracleText = ReadOracleText(item);
         var faces = faceNames
             .Select((faceName, index) => new CardFace(new CardFaceId(cardId, index), faceName))
             .ToArray();
@@ -164,7 +174,32 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
             GetRequiredString(item, "collector_number"),
             GetRequiredString(item, "lang"));
 
-        return new Card(cardId, name, faces, [printing]);
+        return new Card(cardId, name, faces, [printing], oracleText);
+    }
+
+    private static string ReadOracleText(JsonElement item)
+    {
+        if (item.TryGetProperty("card_faces", out var faceElements) &&
+            faceElements.ValueKind == JsonValueKind.Array)
+        {
+            var faceTexts = faceElements
+                .EnumerateArray()
+                .Select(face => face.TryGetProperty("oracle_text", out var text) &&
+                    text.ValueKind == JsonValueKind.String
+                        ? text.GetString()
+                        : null)
+                .Where(text => !string.IsNullOrWhiteSpace(text))
+                .ToArray();
+            if (faceTexts.Length > 0)
+            {
+                return string.Join(Environment.NewLine, faceTexts);
+            }
+        }
+
+        return item.TryGetProperty("oracle_text", out var oracleText) &&
+            oracleText.ValueKind == JsonValueKind.String
+                ? oracleText.GetString() ?? string.Empty
+                : string.Empty;
     }
 
     private static IReadOnlyList<string> ReadFaceNames(JsonElement item, string cardName)

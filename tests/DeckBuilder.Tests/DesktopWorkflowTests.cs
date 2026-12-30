@@ -49,13 +49,16 @@ public sealed class DesktopWorkflowTests
 
             var reopened = await deckService.GetAsync(deck.Id);
             Assert.NotNull(reopened);
-            Assert.Equal(3, Assert.Single(reopened.Entries).Quantity);
+            var reopenedEntry = Assert.Single(reopened.Entries);
+            Assert.Equal(3, reopenedEntry.Quantity);
+            Assert.Equal("Lightning Bolt", reopenedEntry.Snapshot?.Name);
+            Assert.Equal(["Lightning Bolt"], reopenedEntry.Snapshot?.FaceNames);
 
-            var exportService = new DecklistExportService(formatRegistry, cardCatalog);
+            var exportService = new DecklistExportService(formatRegistry);
             var decklist = await exportService.ExportAsync(reopened, QuantityNameDecklistFormat.Id);
             Assert.Contains("3 Lightning Bolt", decklist, StringComparison.Ordinal);
 
-            var exporter = new PdfSharpDeckPdfExporter(cardCatalog, new FakeCardImageSource());
+            var exporter = new PdfSharpDeckPdfExporter(new FakeCardImageSource());
             using var pdfStream = await exporter.ExportAsync(reopened);
             using var pdf = PdfReader.Open(pdfStream, PdfDocumentOpenMode.Import);
             Assert.Single(pdf.Pages);
@@ -73,7 +76,7 @@ public sealed class DesktopWorkflowTests
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<Card> results = criteria.MatchesName(card.Name) ? [card] : [];
+            IReadOnlyList<Card> results = criteria.Matches(card) ? [card] : [];
             return Task.FromResult(results);
         }
 
@@ -86,6 +89,15 @@ public sealed class DesktopWorkflowTests
 
     private sealed class FakeCardImageSource : ICardImageSource
     {
+        public Task<Stream?> TryGetCachedImageAsync(
+            CardFaceId faceId,
+            CardImageVariant variant,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<Stream?>(new MemoryStream(OnePixelPng, writable: false));
+        }
+
         public Task<Stream> GetImageAsync(
             CardFaceId faceId,
             CardImageVariant variant,

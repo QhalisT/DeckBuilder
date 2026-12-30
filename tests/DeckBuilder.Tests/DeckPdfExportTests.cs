@@ -1,9 +1,7 @@
-using DeckBuilder.Application.Cards;
 using DeckBuilder.Application.Images;
 using DeckBuilder.Application.Pdf;
 using DeckBuilder.Domain.Cards;
 using DeckBuilder.Domain.Decks;
-using DeckBuilder.Domain.Search;
 using DeckBuilder.Infrastructure.Pdf;
 using PdfSharp.Pdf.IO;
 using Xunit;
@@ -24,11 +22,11 @@ public sealed class DeckPdfExportTests
         var deck = new Deck(new DeckId("deck-1"), "Ten cards");
         foreach (var card in cards)
         {
-            deck = deck.AddCard(card.Id, 1);
+            deck = deck.AddCard(card, 1);
         }
 
         var imageSource = new FakeCardImageSource();
-        var exporter = CreateExporter(cards, imageSource);
+        var exporter = CreateExporter(imageSource);
 
         using var pdfStream = await exporter.ExportAsync(deck);
         using var document = PdfReader.Open(pdfStream, PdfDocumentOpenMode.Import);
@@ -45,9 +43,9 @@ public sealed class DeckPdfExportTests
     public async Task Export_places_both_faces_as_individual_images()
     {
         var card = CreateCard("card-1", "Two-faced card", faceCount: 2);
-        var deck = new Deck(new DeckId("deck-1"), "Two faces").AddCard(card.Id);
+        var deck = new Deck(new DeckId("deck-1"), "Two faces").AddCard(card);
         var imageSource = new FakeCardImageSource();
-        var exporter = CreateExporter([card], imageSource);
+        var exporter = CreateExporter(imageSource);
 
         using var pdfStream = await exporter.ExportAsync(deck);
         using var document = PdfReader.Open(pdfStream, PdfDocumentOpenMode.Import);
@@ -62,21 +60,21 @@ public sealed class DeckPdfExportTests
     public async Task Export_repeats_images_for_the_card_quantity()
     {
         var card = CreateCard("card-1", "Lightning Bolt", faceCount: 1);
-        var deck = new Deck(new DeckId("deck-1"), "Copies").AddCard(card.Id, 4);
+        var deck = new Deck(new DeckId("deck-1"), "Copies").AddCard(card, 4);
         var imageSource = new FakeCardImageSource();
-        var exporter = CreateExporter([card], imageSource);
+        var exporter = CreateExporter(imageSource);
 
         using var pdfStream = await exporter.ExportAsync(deck);
         using var document = PdfReader.Open(pdfStream, PdfDocumentOpenMode.Import);
 
         Assert.Single(document.Pages);
-        Assert.Equal(4, imageSource.Requests.Count);
+        Assert.Single(imageSource.Requests);
     }
 
     [Fact]
     public async Task Export_rejects_an_empty_deck()
     {
-        var exporter = CreateExporter([], new FakeCardImageSource());
+        var exporter = CreateExporter(new FakeCardImageSource());
         var deck = new Deck(new DeckId("deck-1"), "Empty");
 
         await Assert.ThrowsAsync<InvalidDataException>(() => exporter.ExportAsync(deck));
@@ -85,15 +83,27 @@ public sealed class DeckPdfExportTests
     [Fact]
     public async Task Export_reports_a_missing_card_instead_of_skipping_it()
     {
-        var exporter = CreateExporter([], new FakeCardImageSource());
+        var exporter = CreateExporter(new FakeCardImageSource());
         var deck = new Deck(new DeckId("deck-1"), "Missing")
             .AddCard(new CardId("missing"), 1);
 
         await Assert.ThrowsAsync<InvalidDataException>(() => exporter.ExportAsync(deck));
     }
 
-    private static IDeckPdfExporter CreateExporter(Card[] cards, FakeCardImageSource imageSource) =>
-        new PdfSharpDeckPdfExporter(new FakeCardCatalog(cards), imageSource);
+    [Fact]
+    public async Task Export_fails_when_a_face_image_is_not_in_the_local_cache()
+    {
+        var card = CreateCard("card-1", "Lightning Bolt", faceCount: 1);
+        var deck = new Deck(new DeckId("deck-1"), "Missing image").AddCard(card);
+        var exporter = CreateExporter(new FakeCardImageSource(hasImages: false));
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => exporter.ExportAsync(deck));
+
+        Assert.Contains("No cached high-resolution image", exception.Message, StringComparison.Ordinal);
+    }
+
+    private static IDeckPdfExporter CreateExporter(FakeCardImageSource imageSource) =>
+        new PdfSharpDeckPdfExporter(imageSource);
 
     private static Card CreateCard(string id, string name, int faceCount)
     {
@@ -104,27 +114,22 @@ public sealed class DeckPdfExportTests
         return new Card(cardId, name, faces);
     }
 
-    private sealed class FakeCardCatalog(params Card[] cards) : ICardCatalog
+    private sealed class FakeCardImageSource(bool hasImages = true) : ICardImageSource
     {
-        public Task<IReadOnlyList<Card>> SearchAsync(
-            CardSearchCriteria criteria,
+        public List<(CardFaceId FaceId, CardImageVariant Variant)> Requests { get; } = [];
+
+        public Task<Stream?> TryGetCachedImageAsync(
+            CardFaceId faceId,
+            CardImageVariant variant,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<Card> results = cards.Where(card => criteria.MatchesName(card.Name)).ToArray();
-            return Task.FromResult(results);
+            Requests.Add((faceId, variant));
+            Stream? image = hasImages
+                ? new MemoryStream(OnePixelPng, writable: false)
+                : null;
+            return Task.FromResult(image);
         }
-
-        public Task<Card?> GetByIdAsync(CardId id, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(cards.SingleOrDefault(card => card.Id == id));
-        }
-    }
-
-    private sealed class FakeCardImageSource : ICardImageSource
-    {
-        public List<(CardFaceId FaceId, CardImageVariant Variant)> Requests { get; } = [];
 
         public Task<Stream> GetImageAsync(
             CardFaceId faceId,
@@ -132,8 +137,7 @@ public sealed class DeckPdfExportTests
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Requests.Add((faceId, variant));
-            return Task.FromResult<Stream>(new MemoryStream(OnePixelPng, writable: false));
+            throw new InvalidOperationException("PDF export must not request uncached images.");
         }
 
         public Task<Stream> RefreshAsync(

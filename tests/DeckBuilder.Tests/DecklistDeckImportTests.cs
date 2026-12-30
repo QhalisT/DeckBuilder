@@ -154,7 +154,7 @@ public sealed class DecklistDeckImportTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             SearchCalls.Add(criteria);
-            IReadOnlyList<Card> results = cards.Where(card => criteria.MatchesName(card.Name)).ToArray();
+            IReadOnlyList<Card> results = cards.Where(criteria.Matches).ToArray();
             return Task.FromResult(results);
         }
 

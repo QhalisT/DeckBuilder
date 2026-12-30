@@ -10,6 +10,12 @@ The desktop product is single-user and local-first, with deck persistence on the
 
 Desktop deck persistence is implemented by `JsonFileDeckRepository`, which stores one atomic JSON file per deck under the user's local application data directory. `DeckService` owns create, list, rename, card-add, quantity-update, remove, and delete operations.
 
+Each persisted deck entry includes a card metadata snapshot containing its name
+and face names, in addition to its card ID, quantity, and optional printing ID.
+Search additions and imports save this snapshot together with high-resolution
+images for every face. This makes complete saved decks self-contained for
+offline text and PDF export.
+
 Decklist formats implement the application-owned `IDecklistFormat` contract. The registry routes a first-line tag such as `[deckstats]` to its parser. Untagged legacy formats are detected conservatively; ambiguous mixed syntax returns a line-specific error, and callers can explicitly select a format. Future formats should use a tag to avoid adding ambiguous heuristics. Parsing errors block import, while card lookup errors are reported per entry and successfully resolved cards can still be imported. The desktop importer checks complete local card/image metadata before querying Scryfall, caches images for resolved faces, shows progress, supports cancellation, and disables other main-window actions until complete.
 
 The initial formats are `one-name-per-line`, `quantity-name`, and `deckstats`. Deckstats lines contain a positive count followed by a card name; blank lines and `//` comment lines are ignored. Export uses the selected format, with format tags included for formats that opt in.
@@ -32,11 +38,11 @@ refreshed, since the existing hashed filenames do not reveal card identity.
 
 Card identity is distinct from a printing identity. A face is identified by its owning card and face index. Deck entries refer to a card and optionally one of its printings; entries with the same card and printing combine quantities.
 
-Name-search criteria explicitly define a match mode (`Contains`, `Equals`, or `StartsWith`) and whether multiple terms combine with `Any` or `All`. `ICardCatalog`, `IDeckRepository`, and `ICardImageSource` are application-owned ports. The repository is for persistent clients such as desktop; the web client keeps its deck in browser tab storage instead of persisting it through that repository.
+Card searches select either card name or rules text and always use case-insensitive contains matching. Multiple terms combine with `Any` or `All`. Searches can optionally constrain results to cards legal in Commander, Modern, or Standard. `ICardCatalog`, `IDeckRepository`, and `ICardImageSource` are application-owned ports. The repository is for persistent clients such as desktop; the web client keeps its deck in browser tab storage instead of persisting it through that repository.
 
 ## External card data
 
-Use Scryfall as the initial card data and image source, behind an application-owned provider interface. The API exposes name search at `GET /api/cards/search`; it accepts repeated `name` parameters and optional `matchMode` (`Contains`, `Equals`, `StartsWith`) and `combination` (`Any`, `All`) parameters. Keep Scryfall-specific request/response handling in Infrastructure. Requests identify the application, pagination is paced, and external provider failures are surfaced rather than converted to successful empty results.
+Use Scryfall as the initial card data and image source, behind an application-owned provider interface. The API exposes search at `GET /api/cards/search`; it accepts repeated `name` parameters as search terms and optional `field` (`CardName`, `RulesText`), `combination` (`Any`, `All`), and `legality` (`Commander`, `Modern`, `Standard`) parameters. Matching always uses case-insensitive contains semantics. The desktop search defaults to card name and Commander legality. Keep Scryfall-specific request/response handling in Infrastructure. Requests identify the application, pagination is paced, and external provider failures are surfaced rather than converted to successful empty results.
 
 ## PDF generation
 
@@ -49,9 +55,17 @@ images repeat by deck quantity, and every face is a separate slot rather than
 a duplex side. The current stage provides the exporter through dependency
 injection; it does not add an HTTP download route.
 
-An empty deck, missing catalog card, or empty image stream fails with
-`InvalidDataException`. Image-source and PDF-generation exceptions propagate
-to the caller rather than being hidden.
+An empty deck, missing card snapshot, or missing cached image fails with
+`InvalidDataException`. PDF-generation exceptions propagate to the caller
+rather than being hidden.
+
+Decklist export formats names and quantities from the saved card snapshots and
+does not query the card catalog. PDF export likewise uses the saved face names
+and only reads cached high-resolution images; a missing snapshot or image
+causes an explicit `InvalidDataException` instead of a network request. Images
+are loaded once per face and reused for repeated copies. Older deck entries
+without snapshots remain loadable but must be enriched before they can be
+exported offline.
 
 The Infrastructure project uses the PDFsharp Core NuGet package, version
 6.1.1, whose package metadata declares the MIT license. Version 6.5.1 instead

@@ -61,13 +61,14 @@ public sealed class DeckService(IDeckRepository repository)
 
     public async Task<Deck> AddCardAsync(
         DeckId id,
-        CardId cardId,
+        Card card,
         int quantity = 1,
         CardPrintingId? printingId = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(card);
         var deck = await GetRequiredAsync(id, cancellationToken);
-        var updatedDeck = deck.AddCard(cardId, quantity, printingId);
+        var updatedDeck = deck.AddCard(card, quantity, printingId);
         await repository.SaveAsync(updatedDeck, cancellationToken);
         return updatedDeck;
     }
