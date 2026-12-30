@@ -15,6 +15,36 @@ public sealed class DeckService(IDeckRepository repository)
     public Task<IReadOnlyList<Deck>> ListAsync(CancellationToken cancellationToken = default) =>
         repository.ListAsync(cancellationToken);
 
+    public async Task<string> GetUniqueDeckNameAsync(
+        string proposedName,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(proposedName);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var name = proposedName.Trim();
+        var existingNames = (await repository.ListAsync(cancellationToken))
+            .Select(deck => deck.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!existingNames.Contains(name))
+        {
+            return name;
+        }
+
+        var suffix = 2;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var candidate = $"{name} ({suffix})";
+            if (!existingNames.Contains(candidate))
+            {
+                return candidate;
+            }
+
+            suffix = checked(suffix + 1);
+        }
+    }
+
     public Task<Deck?> GetAsync(DeckId id, CancellationToken cancellationToken = default) =>
         repository.GetByIdAsync(id, cancellationToken);
 

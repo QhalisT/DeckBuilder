@@ -3,10 +3,12 @@ using DeckBuilder.Api.Cards;
 using DeckBuilder.Application.Decklists;
 using DeckBuilder.Application.Decks;
 using DeckBuilder.Application.Images;
+using DeckBuilder.Application.Pdf;
 using DeckBuilder.Domain.Search;
 using DeckBuilder.Infrastructure.Cards;
 using DeckBuilder.Infrastructure.Decks;
 using DeckBuilder.Infrastructure.Images;
+using DeckBuilder.Infrastructure.Pdf;
 
 var builder = WebApplication.CreateBuilder(args);
 var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -36,10 +38,11 @@ builder.Services.AddTransient<ICardImageSource>(services =>
         Path.Combine(deckBuilderDataDirectory, "images"),
         services.GetRequiredService<ICardCatalog>(),
         services.GetRequiredService<IHttpClientFactory>().CreateClient("ScryfallCardImages")));
+builder.Services.AddTransient<IDeckPdfExporter, PdfSharpDeckPdfExporter>();
 builder.Services.AddSingleton<DeckService>();
 builder.Services.AddSingleton<IDecklistFormat, OneNamePerLineDecklistFormat>();
 builder.Services.AddSingleton<IDecklistFormat, QuantityNameDecklistFormat>();
-builder.Services.AddSingleton<IDecklistFormat, DeskstatsDecklistFormat>();
+builder.Services.AddSingleton<IDecklistFormat, DeckstatsDecklistFormat>();
 builder.Services.AddSingleton<DecklistFormatRegistry>();
 builder.Services.AddSingleton<DecklistImportService>();
 builder.Services.AddTransient<DecklistDeckImportService>();

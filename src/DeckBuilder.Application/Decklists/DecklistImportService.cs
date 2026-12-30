@@ -79,7 +79,7 @@ public sealed class DecklistImportService(DecklistFormatRegistry registry)
     {
         if (lines.Any(line => line.Text.TrimStart().StartsWith("//", StringComparison.Ordinal)))
         {
-            return DeskstatsDecklistFormat.Id;
+            return DeckstatsDecklistFormat.Id;
         }
 
         var contentLines = lines.Where(line => !string.IsNullOrWhiteSpace(line.Text)).ToArray();

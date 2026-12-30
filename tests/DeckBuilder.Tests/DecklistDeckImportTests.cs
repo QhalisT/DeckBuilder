@@ -18,7 +18,7 @@ public sealed class DecklistDeckImportTests
 
         var result = await importer.ImportIntoAsync(
             deck,
-            "[deskstats]\n2 Lightning Bolt\n3 Lightning Bolt");
+            "[deckstats]\n2 Lightning Bolt\n3 Lightning Bolt");
 
         Assert.True(result.IsSuccess);
         var entry = Assert.Single(result.ImportedDeck!.Entries);
@@ -28,7 +28,67 @@ public sealed class DecklistDeckImportTests
     }
 
     [Fact]
-    public async Task Import_does_not_apply_partial_changes_if_a_name_is_unresolved()
+    public async Task Import_reports_progress_and_returns_resolved_cards()
+    {
+        var firstCard = CreateCard("lightning-bolt", "Lightning Bolt");
+        var secondCard = CreateCard("counterspell", "Counterspell");
+        var importer = CreateImporter(new FakeCardCatalog(firstCard, secondCard));
+        var deck = new Deck(new DeckId("deck-1"), "Test deck");
+        var progress = new RecordingProgress<DeckImportProgress>();
+
+        var result = await importer.ImportIntoAsync(
+            deck,
+            "1 Lightning Bolt\n1 Counterspell",
+            progress: progress);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal([firstCard, secondCard], result.ResolvedCards);
+        Assert.Equal(
+            [
+                new DeckImportProgress("Checking cache and resolving card names", 1, 2),
+                new DeckImportProgress("Checking cache and resolving card names", 2, 2)
+            ],
+            progress.Values);
+    }
+
+    [Fact]
+    public async Task Import_uses_a_cached_card_before_searching_the_catalog()
+    {
+        var card = CreateCard("lightning-bolt", "Lightning Bolt");
+        var catalog = new FakeCardCatalog();
+        var importer = CreateImporter(catalog);
+        var deck = new Deck(new DeckId("deck-1"), "Test deck");
+
+        var result = await importer.ImportIntoAsync(
+            deck,
+            "2 Lightning Bolt",
+            cachedCards: [card]);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(card.Id, Assert.Single(result.ImportedDeck!.Entries).CardId);
+        Assert.Empty(catalog.SearchCalls);
+    }
+
+    [Fact]
+    public async Task Import_honors_cancellation_before_card_lookup()
+    {
+        var catalog = new FakeCardCatalog();
+        var importer = CreateImporter(catalog);
+        var deck = new Deck(new DeckId("deck-1"), "Test deck");
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            importer.ImportIntoAsync(
+                deck,
+                "1 Lightning Bolt",
+                cancellationToken: cancellation.Token));
+
+        Assert.Empty(catalog.SearchCalls);
+    }
+
+    [Fact]
+    public async Task Import_keeps_resolved_cards_when_another_name_is_unresolved()
     {
         var card = CreateCard("lightning-bolt", "Lightning Bolt");
         var importer = CreateImporter(new FakeCardCatalog(card));
@@ -36,10 +96,12 @@ public sealed class DecklistDeckImportTests
 
         var result = await importer.ImportIntoAsync(
             deck,
-            "[deskstats]\n2 Lightning Bolt\n1 Unknown Card");
+            "[deckstats]\n2 Lightning Bolt\n1 Unknown Card");
 
         Assert.False(result.IsSuccess);
-        Assert.Null(result.ImportedDeck);
+        var importedEntry = Assert.Single(result.ImportedDeck!.Entries);
+        Assert.Equal(card.Id, importedEntry.CardId);
+        Assert.Equal(2, importedEntry.Quantity);
         Assert.Contains("Unknown Card", Assert.Single(result.Errors).Message);
         Assert.Empty(deck.Entries);
     }
@@ -51,7 +113,7 @@ public sealed class DecklistDeckImportTests
         var importer = CreateImporter(catalog);
         var deck = new Deck(new DeckId("deck-1"), "Test deck");
 
-        var result = await importer.ImportIntoAsync(deck, "[deskstats]\ninvalid");
+        var result = await importer.ImportIntoAsync(deck, "[deckstats]\ninvalid");
 
         Assert.False(result.IsSuccess);
         Assert.Empty(catalog.SearchCalls);
@@ -64,7 +126,7 @@ public sealed class DecklistDeckImportTests
         [
             new OneNamePerLineDecklistFormat(),
             new QuantityNameDecklistFormat(),
-            new DeskstatsDecklistFormat()
+            new DeckstatsDecklistFormat()
         ]);
         return new DecklistDeckImportService(new DecklistImportService(registry), catalog);
     }
@@ -73,6 +135,13 @@ public sealed class DecklistDeckImportTests
     {
         var cardId = new CardId(id);
         return new Card(cardId, name, [new CardFace(new CardFaceId(cardId, 0), name)]);
+    }
+
+    private sealed class RecordingProgress<T> : IProgress<T>
+    {
+        public List<T> Values { get; } = [];
+
+        public void Report(T value) => Values.Add(value);
     }
 
     private sealed class FakeCardCatalog(params Card[] cards) : ICardCatalog

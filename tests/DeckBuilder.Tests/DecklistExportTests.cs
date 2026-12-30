@@ -10,7 +10,7 @@ namespace DeckBuilder.Tests;
 public sealed class DecklistExportTests
 {
     [Fact]
-    public async Task Deskstats_export_writes_a_tag_and_quantity_name_lines()
+    public async Task Deckstats_export_writes_a_tag_and_quantity_name_lines()
     {
         var cardId = new CardId("card-1");
         var card = new Card(cardId, "Lightning Bolt", [new CardFace(new CardFaceId(cardId, 0), "Lightning Bolt")]);
@@ -18,14 +18,14 @@ public sealed class DecklistExportTests
         [
             new OneNamePerLineDecklistFormat(),
             new QuantityNameDecklistFormat(),
-            new DeskstatsDecklistFormat()
+            new DeckstatsDecklistFormat()
         ]);
         var exporter = new DecklistExportService(registry, new FakeCardCatalog(card));
         var deck = new Deck(new DeckId("deck-1"), "Test deck").AddCard(cardId, 4);
 
-        var result = await exporter.ExportAsync(deck, DeskstatsDecklistFormat.Id);
+        var result = await exporter.ExportAsync(deck, DeckstatsDecklistFormat.Id);
 
-        Assert.Equal($"[deskstats]{Environment.NewLine}4 Lightning Bolt{Environment.NewLine}", result);
+        Assert.Equal($"[deckstats]{Environment.NewLine}4 Lightning Bolt{Environment.NewLine}", result);
     }
 
     [Fact]

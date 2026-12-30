@@ -2,9 +2,9 @@ using System.Text;
 
 namespace DeckBuilder.Application.Decklists;
 
-public sealed class DeskstatsDecklistFormat : IDecklistFormat
+public sealed class DeckstatsDecklistFormat : IDecklistFormat
 {
-    public const string Id = "deskstats";
+    public const string Id = "deckstats";
 
     public string FormatId => Id;
 

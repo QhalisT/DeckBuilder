@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using DeckBuilder.Domain.Cards;
 using DeckBuilder.Domain.Search;
@@ -80,9 +81,11 @@ public sealed class ScryfallCardCatalogTests
             }
             """;
         var requests = new List<Uri>();
+        var requestTimes = new List<long>();
         var handler = new StubHttpMessageHandler((request, _) =>
         {
             requests.Add(request.RequestUri!);
+            requestTimes.Add(Stopwatch.GetTimestamp());
             return Task.FromResult(JsonResponse(request.RequestUri!.Query.Contains("page=1", StringComparison.Ordinal)
                 ? pageOne
                 : pageTwo));
@@ -96,6 +99,7 @@ public sealed class ScryfallCardCatalogTests
         var card = Assert.Single(cards);
         Assert.Equal("Seal of the Edict", card.Name);
         Assert.Equal(2, requests.Count);
+        Assert.True(Stopwatch.GetElapsedTime(requestTimes[0], requestTimes[1]) >= TimeSpan.FromMilliseconds(500));
         Assert.Contains("name%3A%22Seal%22", requests[0].AbsoluteUri, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("and", Uri.UnescapeDataString(requests[0].Query), StringComparison.Ordinal);
     }

@@ -41,6 +41,75 @@ public sealed class FileSystemCardImageSourceTests
     }
 
     [Fact]
+    public async Task Cache_only_lookup_reads_saved_image_and_does_not_download_on_miss()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var card = CreateCard("card-1", "printing-1", "https://cards.scryfall.io/large/front/one.jpg");
+            var handler = new FakeScryfallImageHandler(
+                ["https://cards.scryfall.io/large/front/one.jpg"],
+                [1, 2, 3]);
+            using var httpClient = new HttpClient(handler);
+            var source = new FileSystemCardImageSource(directory, new FakeCardCatalog(card), httpClient);
+            var faceId = new CardFaceId(card.Id, 0);
+
+            await using (var downloaded = await source.GetImageAsync(faceId, CardImageVariant.HighResolution))
+            {
+            }
+
+            await using var cached = await source.TryGetCachedImageAsync(faceId, CardImageVariant.HighResolution);
+            Assert.NotNull(cached);
+            Assert.Equal(new byte[] { 1, 2, 3 }, await ReadBytesAsync(cached));
+
+            Assert.Null(await source.TryGetCachedImageAsync(faceId, CardImageVariant.Thumbnail));
+            Assert.Equal(2, handler.Requests.Count);
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Known_card_face_download_avoids_reloading_card_metadata()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var card = CreateCard(
+                "card-1",
+                "printing-1",
+                "https://cards.scryfall.io/large/front/front.jpg",
+                "https://cards.scryfall.io/large/back/back.jpg");
+            var catalog = new FakeCardCatalog(card);
+            var handler = new FakeScryfallImageHandler(
+                [
+                    "https://cards.scryfall.io/large/front/front.jpg",
+                    "https://cards.scryfall.io/large/back/back.jpg"
+                ],
+                [1, 2, 3]);
+            using var httpClient = new HttpClient(handler);
+            var source = new FileSystemCardImageSource(directory, catalog, httpClient);
+
+            await using var image = await source.GetImageAsync(
+                card,
+                card.Faces[0],
+                CardImageVariant.HighResolution);
+
+            Assert.Equal(0, catalog.GetByIdCalls);
+            Assert.Equal(2, handler.Requests.Count);
+            Assert.Contains(handler.Requests, uri => uri.AbsoluteUri.EndsWith("/front.jpg", StringComparison.Ordinal));
+            var cachedImage = Assert.Single(await source.GetCachedImagesAsync());
+            Assert.Equal(2, cachedImage.FaceCount);
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
     public async Task Two_card_faces_use_separate_cached_images()
     {
         var directory = CreateTestDirectory();
@@ -100,6 +169,41 @@ public sealed class FileSystemCardImageSourceTests
             Assert.Equal(new byte[] { 9 }, await ReadBytesAsync(
                 await source.GetImageAsync(faceId, CardImageVariant.HighResolution)));
             Assert.Equal(4, handler.Requests.Count);
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Inventory_lists_cached_card_face_and_variant()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var card = CreateCard("card-1", "printing-1", "https://cards.scryfall.io/large/front/one.jpg");
+            var handler = new FakeScryfallImageHandler(
+                ["https://cards.scryfall.io/large/front/one.jpg"],
+                [1, 2, 3]);
+            using var httpClient = new HttpClient(handler);
+            var source = new FileSystemCardImageSource(directory, new FakeCardCatalog(card), httpClient);
+            var faceId = new CardFaceId(card.Id, 0);
+
+            await using (var imageStream = await source.GetImageAsync(faceId, CardImageVariant.HighResolution))
+            {
+            }
+
+            var inventory = await source.GetCachedImagesAsync();
+
+            var cachedImage = Assert.Single(inventory);
+            Assert.Equal(faceId, cachedImage.FaceId);
+            Assert.Equal(CardImageVariant.HighResolution, cachedImage.Variant);
+            Assert.Equal(3, cachedImage.SizeInBytes);
+            Assert.Equal("Test card", cachedImage.CardName);
+            Assert.Equal("Face 1", cachedImage.FaceName);
+            Assert.Equal(1, cachedImage.FaceCount);
+            Assert.True(cachedImage.CachedAtUtc <= DateTimeOffset.UtcNow);
         }
         finally
         {
@@ -169,6 +273,8 @@ public sealed class FileSystemCardImageSourceTests
 
     private sealed class FakeCardCatalog(Card card) : ICardCatalog
     {
+        public int GetByIdCalls { get; private set; }
+
         public Task<IReadOnlyList<Card>> SearchAsync(
             CardSearchCriteria criteria,
             CancellationToken cancellationToken = default)
@@ -180,6 +286,7 @@ public sealed class FileSystemCardImageSourceTests
 
         public Task<Card?> GetByIdAsync(CardId id, CancellationToken cancellationToken = default)
         {
+            GetByIdCalls++;
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult<Card?>(card.Id == id ? card : null);
         }

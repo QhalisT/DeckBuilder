@@ -3,6 +3,7 @@ using System.Text.Json;
 using DeckBuilder.Application.Cards;
 using DeckBuilder.Domain.Cards;
 using DeckBuilder.Domain.Search;
+using DeckBuilder.Infrastructure;
 
 namespace DeckBuilder.Infrastructure.Cards;
 
@@ -23,14 +24,11 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
 
         do
         {
-            if (page > 1)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
-            }
-
-            using var response = await httpClient.GetAsync(
-                $"{SearchEndpoint}?q={Uri.EscapeDataString(query)}&unique=cards&page={page}",
-                HttpCompletionOption.ResponseHeadersRead,
+            using var response = await ScryfallRequestThrottle.SendAsync(
+                () => httpClient.GetAsync(
+                    $"{SearchEndpoint}?q={Uri.EscapeDataString(query)}&unique=cards&page={page}",
+                    HttpCompletionOption.ResponseHeadersRead,
+                    cancellationToken),
                 cancellationToken);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
@@ -68,9 +66,11 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
     {
         ArgumentNullException.ThrowIfNull(id);
 
-        using var response = await httpClient.GetAsync(
-            $"cards/{Uri.EscapeDataString(id.Value)}",
-            HttpCompletionOption.ResponseHeadersRead,
+        using var response = await ScryfallRequestThrottle.SendAsync(
+            () => httpClient.GetAsync(
+                $"cards/{Uri.EscapeDataString(id.Value)}",
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken),
             cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -95,9 +95,11 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
         }
 
         var query = $"oracleid:{id.Value}";
-        using var response = await httpClient.GetAsync(
-            $"{SearchEndpoint}?q={Uri.EscapeDataString(query)}&unique=cards&page=1",
-            HttpCompletionOption.ResponseHeadersRead,
+        using var response = await ScryfallRequestThrottle.SendAsync(
+            () => httpClient.GetAsync(
+                $"{SearchEndpoint}?q={Uri.EscapeDataString(query)}&unique=cards&page=1",
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken),
             cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.NotFound)

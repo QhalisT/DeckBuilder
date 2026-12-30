@@ -64,6 +64,31 @@ public sealed class JsonFileDeckRepositoryTests
         }
     }
 
+    [Fact]
+    public async Task Deck_service_adds_a_suffix_to_duplicate_names_case_insensitively()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var repository = new JsonFileDeckRepository(directory);
+            var service = new DeckService(repository);
+            await repository.SaveAsync(new Deck(new DeckId("deck-1"), "My Deck"));
+            await repository.SaveAsync(new Deck(new DeckId("deck-2"), "My Deck (2)"));
+            await repository.SaveAsync(new Deck(new DeckId("deck-3"), "MY DECK (3)"));
+
+            var uniqueName = await service.GetUniqueDeckNameAsync("my deck");
+
+            Assert.Equal("my deck (4)", uniqueName);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static string CreateTestDirectory() =>
         Path.Combine(Path.GetTempPath(), "DeckBuilder.Tests", Guid.NewGuid().ToString("N"));
 }

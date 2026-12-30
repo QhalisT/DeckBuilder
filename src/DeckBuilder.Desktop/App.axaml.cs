@@ -1,0 +1,22 @@
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using DeckBuilder.Desktop.Services;
+using DeckBuilder.Desktop.Views;
+
+namespace DeckBuilder.Desktop;
+
+public sealed class App : Avalonia.Application
+{
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.MainWindow = new MainWindow(DesktopServices.Create());
+        }
+
+        base.OnFrameworkInitializationCompleted();
+    }
+}

@@ -1,4 +1,5 @@
 using DeckBuilder.Application.Cards;
+using DeckBuilder.Domain.Cards;
 using DeckBuilder.Domain.Decks;
 using DeckBuilder.Domain.Search;
 
@@ -12,9 +13,12 @@ public sealed class DecklistDeckImportService(
         Deck deck,
         string text,
         string? selectedFormatId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<DeckImportProgress>? progress = null,
+        IReadOnlyCollection<Card>? cachedCards = null)
     {
         ArgumentNullException.ThrowIfNull(deck);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var parsed = importService.Parse(text, selectedFormatId);
         if (!parsed.IsSuccess)
@@ -24,31 +28,45 @@ public sealed class DecklistDeckImportService(
 
         var updatedDeck = deck;
         var errors = new List<DecklistIssue>();
-        foreach (var entry in parsed.Entries)
+        var resolvedCards = new List<Card>();
+        for (var index = 0; index < parsed.Entries.Count; index++)
         {
-            var matches = await cardCatalog.SearchAsync(
-                new CardSearchCriteria([entry.CardName], CardNameMatchMode.Equals),
-                cancellationToken);
-
-            if (matches.Count == 0)
+            var entry = parsed.Entries[index];
+            var criteria = new CardSearchCriteria([entry.CardName], CardNameMatchMode.Equals);
+            var matches = cachedCards?
+                .Where(card => criteria.MatchesName(card.Name))
+                .ToArray() ?? [];
+            if (matches.Length == 0)
             {
-                errors.Add(new DecklistIssue(entry.SourceLine, $"Card '{entry.CardName}' was not found."));
-                continue;
+                matches = (await cardCatalog.SearchAsync(criteria, cancellationToken)).ToArray();
             }
 
-            if (matches.Count > 1)
+            if (matches.Length == 0)
+            {
+                errors.Add(new DecklistIssue(entry.SourceLine, $"Card '{entry.CardName}' was not found."));
+            }
+            else if (matches.Length > 1)
             {
                 errors.Add(new DecklistIssue(
                     entry.SourceLine,
                     $"Card name '{entry.CardName}' matched multiple cards."));
-                continue;
+            }
+            else
+            {
+                var card = matches[0];
+                resolvedCards.Add(card);
+                updatedDeck = updatedDeck.AddCard(card.Id, entry.Quantity);
             }
 
-            updatedDeck = updatedDeck.AddCard(matches[0].Id, entry.Quantity);
+            progress?.Report(new DeckImportProgress(
+                "Checking cache and resolving card names",
+                index + 1,
+                parsed.Entries.Count));
         }
 
-        return errors.Count == 0
-            ? new DeckImportResult(updatedDeck, [])
-            : new DeckImportResult(null, errors);
+        return new DeckImportResult(resolvedCards.Count > 0 || parsed.Entries.Count == 0 ? updatedDeck : null, errors)
+        {
+            ResolvedCards = resolvedCards.AsReadOnly()
+        };
     }
 }

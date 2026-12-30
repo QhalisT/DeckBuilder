@@ -10,13 +10,23 @@ The desktop product is single-user and local-first, with deck persistence on the
 
 Desktop deck persistence is implemented by `JsonFileDeckRepository`, which stores one atomic JSON file per deck under the user's local application data directory. `DeckService` owns create, list, rename, card-add, quantity-update, remove, and delete operations.
 
-Decklist formats implement the application-owned `IDecklistFormat` contract. The registry routes a first-line tag such as `[deskstats]` to its parser. Untagged legacy formats are detected conservatively; ambiguous mixed syntax returns a line-specific error, and callers can explicitly select a format. Future formats should use a tag to avoid adding ambiguous heuristics. Parsing produces name/quantity entries and line-specific errors before card lookup; deck imports resolve all names before returning an updated deck, so errors never apply a partial import.
+Decklist formats implement the application-owned `IDecklistFormat` contract. The registry routes a first-line tag such as `[deckstats]` to its parser. Untagged legacy formats are detected conservatively; ambiguous mixed syntax returns a line-specific error, and callers can explicitly select a format. Future formats should use a tag to avoid adding ambiguous heuristics. Parsing errors block import, while card lookup errors are reported per entry and successfully resolved cards can still be imported. The desktop importer checks complete local card/image metadata before querying Scryfall, caches images for resolved faces, shows progress, supports cancellation, and disables other main-window actions until complete.
 
-The initial formats are `one-name-per-line`, `quantity-name`, and `deskstats`. Deskstats lines contain a positive count followed by a card name; blank lines and `//` comment lines are ignored. Export uses the selected format, with format tags included for formats that opt in.
+The initial formats are `one-name-per-line`, `quantity-name`, and `deckstats`. Deckstats lines contain a positive count followed by a card name; blank lines and `//` comment lines are ignored. Export uses the selected format, with format tags included for formats that opt in.
 
 ## Card image cache
 
 `FileSystemCardImageSource` stores one file per card face and requested image variant under the user's local application data directory. It uses the printing selected by Scryfall's unique-card lookup, requests the matching face image, and writes downloads to a temporary file before replacing the cache entry. Cached images stay until `RefreshAsync` is explicitly called. The `HighResolution` variant maps to Scryfall's `large` image.
+
+`ICardImageCacheInventory` enumerates cached card-face images, variants, file
+sizes, and cache timestamps. `FileSystemCardImageSource` implements the
+inventory contract and writes sidecar metadata for cache entries as they are
+read or refreshed. The desktop image-cache maintenance screen uses this
+inventory for browsing and previews; selected images can be explicitly
+refreshed. This is a secondary maintenance workflow, not part of the main deck
+editing screen. Image files from before inventory metadata was added are
+preserved; they become enumerable when the corresponding face is read or
+refreshed, since the existing hashed filenames do not reveal card identity.
 
 ## Domain and application contracts
 
@@ -30,11 +40,39 @@ Use Scryfall as the initial card data and image source, behind an application-ow
 
 ## PDF generation
 
-Use PDFsharp 6 for PDF generation, subject to confirming the exact package and license terms during the PDF-export stage. Keep PDFsharp behind an Infrastructure implementation so the rest of the application does not depend on its APIs.
+`IDeckPdfExporter` is the application-owned export contract, implemented by
+`PdfSharpDeckPdfExporter` in Infrastructure and registered in the API's
+dependency-injection container. It generates exact A4 portrait pages
+(210 mm by 297 mm) with a centered three-by-three grid. Each 63 mm by 88 mm
+slot contains a high-resolution card-face image fitted without cropping;
+images repeat by deck quantity, and every face is a separate slot rather than
+a duplex side. The current stage provides the exporter through dependency
+injection; it does not add an HTTP download route.
 
-## Client choices
+An empty deck, missing catalog card, or empty image stream fails with
+`InvalidDataException`. Image-source and PDF-generation exceptions propagate
+to the caller rather than being hidden.
 
-The desktop client is planned with Avalonia for cross-platform .NET UI. The web client is planned with Blazor. The CLI will be a .NET console application. Client projects and their dependencies are introduced with the corresponding implementation stages.
+The Infrastructure project uses the PDFsharp Core NuGet package, version
+6.1.1, whose package metadata declares the MIT license. Version 6.5.1 instead
+declares AGPL-3.0-only and enforces license validation when a PDF document is
+created, so the MIT-licensed 6.1.1 release line is selected. Review the
+license terms before changing PDFsharp release lines.
+
+## Desktop client
+
+`DeckBuilder.Desktop` is the Avalonia single-user local-first client. It
+composes the application and infrastructure services directly, uses the local
+JSON deck repository, and saves each deck edit immediately. Its main window
+provides deck selection/editing, multi-term card search, decklist import and
+export, and PDF generation. The infrequently used image-cache inventory and
+preview workflow is in a separate window.
+
+## Other client choices
+
+The web client is planned with Blazor. The CLI will be a .NET console
+application. Client projects and their dependencies are introduced with the
+corresponding implementation stages.
 
 ## CI contract
 

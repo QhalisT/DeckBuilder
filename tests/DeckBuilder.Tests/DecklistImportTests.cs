@@ -6,13 +6,13 @@ namespace DeckBuilder.Tests;
 public sealed class DecklistImportTests
 {
     [Fact]
-    public void Deskstats_tag_routes_to_importer_and_ignores_blank_and_comment_lines()
+    public void Deckstats_tag_routes_to_importer_and_ignores_blank_and_comment_lines()
     {
         var result = CreateService().Parse(
-            "[deskstats]\r\n// Example deck\r\n\r\n2 Lightning Bolt\r\n  // Side note\r\n1 Seal of Fire");
+            "[deckstats]\r\n// Example deck\r\n\r\n2 Lightning Bolt\r\n  // Side note\r\n1 Seal of Fire");
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(DeskstatsDecklistFormat.Id, result.FormatId);
+        Assert.Equal(DeckstatsDecklistFormat.Id, result.FormatId);
         Assert.Collection(
             result.Entries,
             entry =>
@@ -30,22 +30,22 @@ public sealed class DecklistImportTests
     }
 
     [Fact]
-    public void Deskstats_can_be_selected_for_an_untagged_file()
+    public void Deckstats_can_be_selected_for_an_untagged_file()
     {
-        var result = CreateService().Parse("// Deckstats export\n3 Counterspell", DeskstatsDecklistFormat.Id);
+        var result = CreateService().Parse("// Deckstats export\n3 Counterspell", DeckstatsDecklistFormat.Id);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(DeskstatsDecklistFormat.Id, result.FormatId);
+        Assert.Equal(DeckstatsDecklistFormat.Id, result.FormatId);
         Assert.Equal(3, Assert.Single(result.Entries).Quantity);
     }
 
     [Fact]
-    public void Untagged_comment_lines_detect_deskstats_format()
+    public void Untagged_comment_lines_detect_deckstats_format()
     {
         var result = CreateService().Parse("// Deck\n1 Island\n");
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(DeskstatsDecklistFormat.Id, result.FormatId);
+        Assert.Equal(DeckstatsDecklistFormat.Id, result.FormatId);
         Assert.Equal("Island", Assert.Single(result.Entries).CardName);
     }
 
@@ -92,26 +92,26 @@ public sealed class DecklistImportTests
     [Fact]
     public void Explicit_format_must_match_a_present_tag()
     {
-        var result = CreateService().Parse("[deskstats]\n1 Island", QuantityNameDecklistFormat.Id);
+        var result = CreateService().Parse("[deckstats]\n1 Island", QuantityNameDecklistFormat.Id);
 
         Assert.False(result.IsSuccess);
         Assert.Contains("not 'quantity-name'", Assert.Single(result.Errors).Message);
     }
 
     [Fact]
-    public void Invalid_deskstats_card_lines_are_reported_with_their_line_number()
+    public void Invalid_deckstats_card_lines_are_reported_with_their_line_number()
     {
-        var result = CreateService().Parse("[deskstats]\n// comment\nIsland");
+        var result = CreateService().Parse("[deckstats]\n// comment\nIsland");
 
         Assert.False(result.IsSuccess);
         Assert.Equal(3, Assert.Single(result.Errors).Line);
     }
 
     [Fact]
-    public void Deskstats_export_includes_a_format_tag_and_round_trips()
+    public void Deckstats_export_includes_a_format_tag_and_round_trips()
     {
         var registry = CreateRegistry();
-        var format = registry.GetRequired(DeskstatsDecklistFormat.Id);
+        var format = registry.GetRequired(DeckstatsDecklistFormat.Id);
         var entries = new[] { new DecklistExportEntry("Lightning Bolt", 4) };
         var text = $"[{format.FormatId}]{Environment.NewLine}{format.Format(entries)}";
 
@@ -128,6 +128,6 @@ public sealed class DecklistImportTests
         new([
             new OneNamePerLineDecklistFormat(),
             new QuantityNameDecklistFormat(),
-            new DeskstatsDecklistFormat()
+            new DeckstatsDecklistFormat()
         ]);
 }

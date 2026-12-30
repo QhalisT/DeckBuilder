@@ -1,0 +1,36 @@
+<Window
+    x:Class="DeckBuilder.Desktop.Views.ImageCacheWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Cached card images"
+    Width="900"
+    Height="650"
+    MinWidth="700"
+    MinHeight="480">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16">
+    <StackPanel>
+      <TextBlock Text="Cached card images" FontSize="20" FontWeight="SemiBold" />
+      <TextBlock x:Name="InventorySummary" Text="Loading cache inventory..." Margin="0,4,0,12" />
+    </StackPanel>
+    <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="16">
+      <ListBox x:Name="CachedImagesList" SelectionChanged="CachedImagesList_SelectionChanged">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" Margin="4" />
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Border Grid.Column="1" Padding="12" Background="#F3F5F8" CornerRadius="6">
+        <Grid RowDefinitions="*,Auto">
+          <Image x:Name="PreviewImage" Stretch="Uniform" />
+          <TextBlock x:Name="PreviewDescription" Grid.Row="1" Text="Select an image to preview." TextWrapping="Wrap" />
+        </Grid>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="0,12,0,0">
+      <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" />
+      <Button Grid.Column="1" Content="Refresh selected" Click="RefreshSelected_Click" Margin="8,0" />
+      <Button Grid.Column="2" Content="Close" Click="Close_Click" />
+    </Grid>
+  </Grid>
+</Window>

@@ -33,9 +33,9 @@ Stage 3 - Deck editing and text files [COMPLETE]
 ------------------------------------------------
 - Add application deck operations and local JSON-file persistence.
 - Import and export one-name-per-line and quantity-name decklists.
-- Add the Deskstats format: positive quantity followed by a card name; blank
+- Add the Deckstats format: positive quantity followed by a card name; blank
   lines and lines beginning with // are ignored.
-- Route tagged formats using a first-line tag such as [deskstats]. Detect
+- Route tagged formats using a first-line tag such as [deckstats]. Detect
   untagged legacy formats when possible and report ambiguous or malformed input.
 - Resolve imported card names before returning an updated deck; never apply a
   partial import when parsing or name resolution has errors.
@@ -51,15 +51,20 @@ Stage 4 - Card image cache [COMPLETE]
   become valid cache entries.
 - Cache both faces independently for cards with two faces.
 
-Stage 5 - PDF export [PLANNED]
-------------------------------
-- Generate a printable PDF from a deck using cached card-face images.
-- Use A4 portrait pages with a 3-by-3 grid: 9 image slots per page.
-- Place each image at 63 mm wide by 88 mm tall, preserving aspect ratio.
+Stage 5 - PDF export [COMPLETE]
+-------------------------------
+- Export decks through the application-owned PDF exporter contract, using
+  cached high-resolution card-face images.
+- Use exact A4 portrait pages (210 mm by 297 mm) with a centered 3-by-3 grid:
+  9 image slots per page. Each image fits within a 63 mm by 88 mm slot with
+  aspect ratio preserved.
 - Repeat each image according to card quantity. Include both faces of a
   two-faced card as separate images, not duplex front/back pages.
-- Surface missing-image and PDF-generation failures clearly.
-- PDFsharp 6 is planned, pending confirmation of package and license details.
+- Reject empty decks, missing cards, and empty image streams; image-source and
+  PDF-generation errors are allowed to surface to the caller.
+- Use PDFsharp Core 6.1.1, whose NuGet package declares the MIT license. The
+  API registers the exporter for dependency injection; an HTTP download route
+  is not part of this stage.
 
 Stage 6 - CLI and Python access [PLANNED]
 ----------------------------------------
@@ -69,11 +74,16 @@ Stage 6 - CLI and Python access [PLANNED]
   for scripting access.
 - Test CLI arguments, outputs, and exit codes, plus a Python smoke test.
 
-Stage 7 - Desktop client [PLANNED]
+Stage 7 - Desktop client [COMPLETE]
 ----------------------------------
-- Build the single-user, local-first desktop UI.
-- Support card search, deck editing, local save/reopen, decklist import/export,
-  image refresh, and PDF generation.
+- Build the single-user, local-first Avalonia desktop UI.
+- Support card search with multi-select add and a single-selection image
+  preview, deck creation and editing, immediate local persistence, decklist
+  import/export, and PDF generation.
+- Provide a secondary image-cache maintenance screen with inventory, previews,
+  and explicit refresh of a selected cached image.
+- Expose cache inventory through an application-layer contract implemented by
+  the filesystem image source.
 - Test a representative end-to-end deck workflow.
 
 Stage 8 - Web client [PLANNED]
