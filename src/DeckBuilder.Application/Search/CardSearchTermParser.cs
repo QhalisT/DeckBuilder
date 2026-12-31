@@ -41,7 +41,7 @@ public static class CardSearchTermParser
                 continue;
             }
 
-            if (!insideQuotes && character is ',' or '\n' or '\r' or '|')
+            if (!insideQuotes && (char.IsWhiteSpace(character) || character is ',' or '|'))
             {
                 AddTerm();
                 continue;

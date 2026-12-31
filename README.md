@@ -11,9 +11,18 @@ A C# application for creating and editing Magic: The Gathering decks, with deskt
 - Run the API: `dotnet run --project src/DeckBuilder.Api`
 - Run the desktop client: `dotnet run --project src/DeckBuilder.Desktop`
 - API health check: `GET /health`
-- Search cards: `GET /api/cards/search?name=Seal&name=Edict`
+- Search cards: `GET /api/cards/search?name=seal%20of%20fire`
 
-Card search defaults to case-insensitive `Contains` matching on card names with `Any` term combination. Set `field=RulesText` to search Oracle rules text, or `combination=All` to require every term. Add `type=Creature` (or another card type) to filter by type; omit it or use `type=Any` for all types. A card matches if either face has the selected type. Results include the card's type line, identity, face names, and the printing returned by Scryfall for each unique card.
+Card search uses case-insensitive `Contains` matching and requires every term
+to match. Whitespace, commas, and `|` separate terms; double quotes keep a
+phrase together. For example, `seal of fire` is three terms, while
+`"seal of fire"` is one phrase. In an API URL, encode the quotes, for example
+`name=%22seal%20of%20fire%22`. Repeated `name` parameters are supported and
+all their terms must match. The former `combination` parameter is rejected.
+Set `field=RulesText` to search Oracle rules text. Add `type=Creature` (or
+another card type) to filter by type; omit it or use `type=Any` for all types.
+A card matches if either face has the selected type. Results include the card's
+type line, identity, face names, and the printing returned by Scryfall.
 
 For a type-only search, omit the text, for example
 `GET /api/cards/search?type=Creature&legality=Modern`. At least one search term
@@ -42,10 +51,12 @@ for the secondary cache inventory, preview, and selected-image refresh
 workflow.
 
 Right-click a deck entry to toggle commander status, remove the card, or change
-its count. Commanders are shown in red. A deck can have up to two distinct
-commanders; other Commander-format rules are not validated. Commander selections
-are saved with the deck, but the supported text decklist formats export only
-names and quantities.
+its count. The Commander menu item is enabled for cards with a Creature or
+Planeswalker type on either face; unknown types are disabled. Existing
+commander selections are not changed automatically. Commanders are shown in
+red. A deck can have up to two distinct commanders; other Commander-format
+rules are not validated. Commander selections are saved with the deck, but the
+supported text decklist formats export only names and quantities.
 
 Deck entries are grouped as commanders, planeswalkers, creatures, artifacts,
 enchantments, instants, sorceries, other cards, and lands, with names sorted

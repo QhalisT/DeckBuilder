@@ -131,20 +131,13 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
             CardSearchField.RulesText => "oracle",
             _ => throw new ArgumentOutOfRangeException(nameof(criteria))
         };
-        var separator = criteria.TermCombination switch
-        {
-            SearchTermCombination.Any => " or ",
-            SearchTermCombination.All => " and ",
-            _ => throw new ArgumentOutOfRangeException(nameof(criteria))
-        };
-
         var terms = criteria.SearchTerms.Select(term =>
             $"{field}:\"{term.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"");
 
         var parts = new List<string>();
         if (criteria.SearchTerms.Count > 0)
         {
-            var searchQuery = string.Join(separator, terms);
+            var searchQuery = string.Join(" and ", terms);
             parts.Add(criteria.LegalityFormat is not null || criteria.CardType != CardType.Any
                 ? $"({searchQuery})"
                 : searchQuery);

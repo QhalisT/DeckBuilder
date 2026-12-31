@@ -103,14 +103,10 @@
         <Grid RowDefinitions="Auto,Auto,*">
           <TextBlock Text="Search cards" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10" />
           <WrapPanel Grid.Row="1" Margin="0,0,0,10">
-            <TextBox x:Name="SearchTermsBox" PlaceholderText="Names separated by commas (e.g. Seal, &quot;Seal of Fire&quot;)" Width="360" Margin="0,0,8,0" KeyDown="SearchTermsBox_KeyDown" />
+            <TextBox x:Name="SearchTermsBox" PlaceholderText="Terms or quoted phrases (e.g. seal &quot;of fire&quot;)" Width="360" Margin="0,0,8,0" KeyDown="SearchTermsBox_KeyDown" />
             <ComboBox x:Name="SearchFieldBox" Width="125" SelectedIndex="0" Margin="0,0,8,0">
               <ComboBoxItem Content="Card name" Tag="CardName" />
               <ComboBoxItem Content="Rules text" Tag="RulesText" />
-            </ComboBox>
-            <ComboBox x:Name="CombinationBox" Width="110" SelectedIndex="0" Margin="0,0,8,0">
-              <ComboBoxItem Content="Any term" Tag="Any" />
-              <ComboBoxItem Content="All terms" Tag="All" />
             </ComboBox>
             <TextBlock Text="Type" VerticalAlignment="Center" Margin="0,0,4,0" />
             <ComboBox x:Name="CardTypeBox" Width="135" SelectedIndex="0" Margin="0,0,8,0">
@@ -156,7 +152,7 @@
             </StackPanel>
             <Button x:Name="ClearSearchButton" Content="Clear" Click="ClearSearch_Click" Margin="8,0,0,0" />
           </WrapPanel>
-          <Grid Grid.Row="2" RowDefinitions="*,Auto,230">
+          <Grid Grid.Row="2" RowDefinitions="*,230">
             <ListBox
                 x:Name="SearchResults"
                 SelectionMode="Multiple"
@@ -188,8 +184,7 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
-            <Button Grid.Row="1" Content="Add selected card(s) to deck" Click="AddCard_Click" HorizontalAlignment="Left" Margin="0,10,0,10" />
-            <Border Grid.Row="2" Padding="8" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4">
+            <Border Grid.Row="1" Margin="0,10,0,0" Padding="8" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4">
               <Grid RowDefinitions="Auto,*">
                 <TextBlock Text="Selected card image" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
                 <Grid Grid.Row="1">

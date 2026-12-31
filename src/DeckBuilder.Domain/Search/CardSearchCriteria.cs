@@ -9,7 +9,6 @@ public sealed class CardSearchCriteria
     public CardSearchCriteria(
         IEnumerable<string> searchTerms,
         CardSearchField searchField = CardSearchField.CardName,
-        SearchTermCombination termCombination = SearchTermCombination.Any,
         CardLegalityFormat? legalityFormat = null,
         CardType cardType = CardType.Any)
     {
@@ -17,11 +16,6 @@ public sealed class CardSearchCriteria
         if (!Enum.IsDefined(searchField))
         {
             throw new ArgumentOutOfRangeException(nameof(searchField));
-        }
-
-        if (!Enum.IsDefined(termCombination))
-        {
-            throw new ArgumentOutOfRangeException(nameof(termCombination));
         }
 
         if (legalityFormat is not null && !Enum.IsDefined(legalityFormat.Value))
@@ -48,7 +42,6 @@ public sealed class CardSearchCriteria
 
         _searchTerms = Array.AsReadOnly(terms);
         SearchField = searchField;
-        TermCombination = termCombination;
         LegalityFormat = legalityFormat;
         CardType = cardType;
     }
@@ -56,8 +49,6 @@ public sealed class CardSearchCriteria
     public IReadOnlyList<string> SearchTerms => _searchTerms;
 
     public CardSearchField SearchField { get; }
-
-    public SearchTermCombination TermCombination { get; }
 
     public CardLegalityFormat? LegalityFormat { get; }
 
@@ -93,18 +84,6 @@ public sealed class CardSearchCriteria
 
     private bool MatchesText(string text)
     {
-        if (_searchTerms.Count == 0)
-        {
-            return true;
-        }
-
-        bool Matches(string term) => text.Contains(term, StringComparison.OrdinalIgnoreCase);
-
-        return TermCombination switch
-        {
-            SearchTermCombination.Any => _searchTerms.Any(Matches),
-            SearchTermCombination.All => _searchTerms.All(Matches),
-            _ => throw new InvalidOperationException("The search criteria contain an unknown term combination.")
-        };
+        return _searchTerms.All(term => text.Contains(term, StringComparison.OrdinalIgnoreCase));
     }
 }

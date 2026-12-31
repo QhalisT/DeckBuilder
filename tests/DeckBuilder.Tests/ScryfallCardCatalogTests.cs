@@ -94,7 +94,7 @@ public sealed class ScryfallCardCatalogTests
         var catalog = new ScryfallCardCatalog(httpClient);
 
         var cards = await catalog.SearchAsync(
-            new CardSearchCriteria(["Seal", "Edict"], termCombination: SearchTermCombination.All));
+            new CardSearchCriteria(["Seal", "Edict"]));
 
         var card = Assert.Single(cards);
         Assert.Equal("Seal of the Edict", card.Name);
@@ -118,11 +118,28 @@ public sealed class ScryfallCardCatalogTests
 
         await catalog.SearchAsync(new CardSearchCriteria(
             ["Seal", "Edict"],
-            termCombination: SearchTermCombination.Any,
             legalityFormat: CardLegalityFormat.Modern));
 
         var query = Uri.UnescapeDataString(Assert.Single(requests).Query);
-        Assert.Contains("(name:\"Seal\" or name:\"Edict\") legal:modern", query, StringComparison.Ordinal);
+        Assert.Contains("(name:\"Seal\" and name:\"Edict\") legal:modern", query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Search_preserves_multiword_phrases_in_provider_query()
+    {
+        Uri? requestUri = null;
+        using var httpClient = CreateClient(new StubHttpMessageHandler((request, _) =>
+        {
+            requestUri = request.RequestUri;
+            return Task.FromResult(JsonResponse("""{"has_more":false,"data":[]}"""));
+        }));
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        await catalog.SearchAsync(new CardSearchCriteria(
+            ["Seal of Fire", "test"], legalityFormat: CardLegalityFormat.Modern, cardType: CardType.Creature));
+
+        Assert.Contains("(name:\"Seal of Fire\" and name:\"test\") legal:modern type:creature",
+            Uri.UnescapeDataString(requestUri!.Query), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -150,7 +167,7 @@ public sealed class ScryfallCardCatalogTests
         var catalog = new ScryfallCardCatalog(httpClient);
 
         var cards = await catalog.SearchAsync(new CardSearchCriteria(
-            [], CardSearchField.RulesText, SearchTermCombination.Any,
+            [], CardSearchField.RulesText,
             CardLegalityFormat.Standard, CardType.Creature));
 
         Assert.Equal(["First", "Second"], cards.Select(card => card.Name));
@@ -199,11 +216,11 @@ public sealed class ScryfallCardCatalogTests
         var catalog = new ScryfallCardCatalog(httpClient);
 
         var results = await catalog.SearchAsync(new CardSearchCriteria(
-            ["Example", "Other"], termCombination: SearchTermCombination.Any,
+            ["Example", "Other"],
             legalityFormat: CardLegalityFormat.Modern, cardType: CardType.Creature));
 
         Assert.Equal("Artifact Creature — Wizard // Land — Forest", Assert.Single(results).TypeLine);
-        Assert.Contains("(name:\"Example\" or name:\"Other\") legal:modern type:creature",
+        Assert.Contains("(name:\"Example\" and name:\"Other\") legal:modern type:creature",
             Uri.UnescapeDataString(requestUri!.Query), StringComparison.Ordinal);
     }
 
@@ -275,8 +292,7 @@ public sealed class ScryfallCardCatalogTests
 
         var card = Assert.Single(await catalog.SearchAsync(new CardSearchCriteria(
             ["sacrifice", "flying"],
-            CardSearchField.RulesText,
-            SearchTermCombination.All)));
+            CardSearchField.RulesText)));
 
         Assert.Contains("sacrifice", card.OracleText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("flying", card.OracleText, StringComparison.OrdinalIgnoreCase);

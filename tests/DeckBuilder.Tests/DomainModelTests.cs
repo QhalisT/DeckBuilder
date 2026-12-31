@@ -175,22 +175,14 @@ public sealed class DomainModelTests
     }
 
     [Fact]
-    public void Search_matches_any_name_term_by_default_case_insensitively()
+    public void Search_requires_all_name_terms_case_insensitively()
     {
         var criteria = new CardSearchCriteria(["Seal", "Edict"]);
 
-        Assert.True(criteria.MatchesName("Seal of Fire"));
-        Assert.True(criteria.MatchesName("Chainer's Edict"));
-        Assert.False(criteria.MatchesName("Counterspell"));
-    }
-
-    [Fact]
-    public void Search_can_require_all_name_terms()
-    {
-        var criteria = new CardSearchCriteria(["Seal", "Order"], termCombination: SearchTermCombination.All);
-
-        Assert.True(criteria.MatchesName("Seal of the New Order"));
+        Assert.True(criteria.MatchesName("EDICT of the seal"));
         Assert.False(criteria.MatchesName("Seal of Fire"));
+        Assert.False(criteria.MatchesName("Chainer's Edict"));
+        Assert.False(criteria.MatchesName("Counterspell"));
     }
 
     [Fact]
@@ -202,9 +194,10 @@ public sealed class DomainModelTests
             "Seal of Fire",
             [new CardFace(new CardFaceId(cardId, 0), "Seal of Fire")],
             oracleText: "Deals 2 damage to any target.");
-        var criteria = new CardSearchCriteria(["damage"], CardSearchField.RulesText);
+        var criteria = new CardSearchCriteria(["damage", "target"], CardSearchField.RulesText);
 
         Assert.True(criteria.Matches(card));
+        Assert.False(new CardSearchCriteria(["damage", "draw"], CardSearchField.RulesText).Matches(card));
         Assert.False(new CardSearchCriteria(["damage"]).Matches(card));
         Assert.False(new CardSearchCriteria(["Seal of Fire"], CardSearchField.RulesText).Matches(card));
     }
@@ -219,16 +212,16 @@ public sealed class DomainModelTests
     }
 
     [Theory]
-    [InlineData(SearchTermCombination.Any, CardSearchField.CardName)]
-    [InlineData(SearchTermCombination.All, CardSearchField.RulesText)]
+    [InlineData(CardSearchField.CardName)]
+    [InlineData(CardSearchField.RulesText)]
     public void Search_with_only_a_type_matches_all_cards_of_that_type(
-        SearchTermCombination combination, CardSearchField field)
+        CardSearchField field)
     {
         var id = new CardId("card-1");
         var face = new CardFace(new CardFaceId(id, 0), "Example");
         var creature = new Card(id, "Example", [face], typeLine: "Artifact Creature — Golem");
         var land = new Card(id, "Example", [face], typeLine: "Land");
-        var criteria = new CardSearchCriteria([], field, combination,
+        var criteria = new CardSearchCriteria([], field,
             CardLegalityFormat.Modern, CardType.Creature);
 
         Assert.True(criteria.Matches(creature));

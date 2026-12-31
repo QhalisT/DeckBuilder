@@ -335,7 +335,6 @@ public sealed partial class MainWindow : Window
             ClearSearchButton.IsEnabled = false;
             SearchTermsBox.IsEnabled = false;
             SearchFieldBox.IsEnabled = false;
-            CombinationBox.IsEnabled = false;
             LegalityBox.IsEnabled = false;
             CardTypeBox.IsEnabled = false;
             try
@@ -345,7 +344,6 @@ public sealed partial class MainWindow : Window
                 var criteria = new CardSearchCriteria(
                     terms,
                     Enum.Parse<CardSearchField>(SelectedTag(SearchFieldBox), ignoreCase: true),
-                    Enum.Parse<SearchTermCombination>(SelectedTag(CombinationBox), ignoreCase: true),
                     Enum.Parse<CardLegalityFormat>(SelectedTag(LegalityBox), ignoreCase: true),
                     Enum.Parse<CardType>(SelectedTag(CardTypeBox), ignoreCase: true));
                 var searchTask = _services.CardCatalog.SearchAsync(criteria);
@@ -368,7 +366,6 @@ public sealed partial class MainWindow : Window
                 ClearSearchButton.IsEnabled = true;
                 SearchTermsBox.IsEnabled = true;
                 SearchFieldBox.IsEnabled = true;
-                CombinationBox.IsEnabled = true;
                 LegalityBox.IsEnabled = true;
                 CardTypeBox.IsEnabled = true;
                 _isSearchInProgress = false;
@@ -408,19 +405,6 @@ public sealed partial class MainWindow : Window
             ClearSearchPreview();
             SetStatus("Search results cleared.");
             return Task.CompletedTask;
-        });
-
-    private async void AddCard_Click(object? sender, RoutedEventArgs e) =>
-        await RunUiActionAsync(async () =>
-        {
-            var deck = RequiredCurrentDeck();
-            var cards = SearchResults.SelectedItems?.OfType<Card>().ToArray() ?? [];
-            if (cards.Length == 0)
-            {
-                throw new InvalidOperationException("Select one or more search results to add.");
-            }
-
-            await AddCardsToDeckAsync(deck, cards);
         });
 
     private async void SearchResultContextMenu_Opened(object? sender, RoutedEventArgs e) =>
@@ -807,11 +791,15 @@ public sealed partial class MainWindow : Window
             };
             Grid.SetColumn(quantityText, 1);
             row.Children.Add(quantityText);
+            var typeLine = EntryTypeLine(entry);
+            var commanderEnabled = CardTypeLine.ContainsCardType(typeLine, CardType.Creature) ||
+                CardTypeLine.ContainsCardType(typeLine, CardType.Planeswalker);
             var commanderMenuItem = new MenuItem
             {
                 Header = "Commander",
                 ToggleType = MenuItemToggleType.CheckBox,
-                IsChecked = entry.IsCommander
+                IsChecked = entry.IsCommander,
+                IsEnabled = commanderEnabled
             };
             commanderMenuItem.Click += async (_, _) =>
             {
@@ -825,7 +813,7 @@ public sealed partial class MainWindow : Window
                 }
                 finally
                 {
-                    commanderMenuItem.IsEnabled = true;
+                    commanderMenuItem.IsEnabled = commanderEnabled;
                 }
             };
             var increaseMenuItem = new MenuItem
@@ -1471,7 +1459,6 @@ public sealed partial class MainWindow : Window
         Avalonia.Markup.Xaml.AvaloniaXamlLoader.Load(this);
         FormatBox = GetNamedControl<ComboBox>("FormatBox");
         SearchFieldBox = GetNamedControl<ComboBox>("SearchFieldBox");
-        CombinationBox = GetNamedControl<ComboBox>("CombinationBox");
         LegalityBox = GetNamedControl<ComboBox>("LegalityBox");
         CardTypeBox = GetNamedControl<ComboBox>("CardTypeBox");
         SearchTermsBox = GetNamedControl<TextBox>("SearchTermsBox");

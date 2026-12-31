@@ -21,7 +21,7 @@ public sealed class CardSearchApiTests
         using var factory = CreateFactory(catalog);
         using var client = factory.CreateClient();
 
-        using var response = await client.GetAsync("/api/cards/search?name=Seal&name=Edict&combination=All");
+        using var response = await client.GetAsync("/api/cards/search?name=Seal&name=Edict");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -29,6 +29,45 @@ public sealed class CardSearchApiTests
         Assert.Single(cards);
         Assert.Equal(JsonValueKind.String, cards[0].GetProperty("id").ValueKind);
         Assert.Equal("Seal of the Edict", cards[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Search_splits_words_but_treats_quoted_phrases_as_single_terms()
+    {
+        var catalog = new FakeCardCatalog(
+            CreateCard("card-1", "Seal of Fire"),
+            CreateCard("card-2", "Fire of Seal"),
+            CreateCard("card-3", "Seal of Ice"));
+        using var factory = CreateFactory(catalog);
+        using var client = factory.CreateClient();
+
+        using var wordsResponse = await client.GetAsync("/api/cards/search?name=seal%20of%20fire");
+        Assert.Equal(HttpStatusCode.OK, wordsResponse.StatusCode);
+        Assert.Equal(["seal", "of", "fire"], catalog.SearchCalls[0].SearchTerms);
+        using var words = JsonDocument.Parse(await wordsResponse.Content.ReadAsStringAsync());
+        Assert.Equal(2, words.RootElement.GetArrayLength());
+
+        using var phraseResponse = await client.GetAsync("/api/cards/search?name=%22Seal%20of%20Fire%22");
+        Assert.Equal(HttpStatusCode.OK, phraseResponse.StatusCode);
+        Assert.Equal(["Seal of Fire"], catalog.SearchCalls[1].SearchTerms);
+        using var phrase = JsonDocument.Parse(await phraseResponse.Content.ReadAsStringAsync());
+        Assert.Equal("Seal of Fire", Assert.Single(phrase.RootElement.EnumerateArray()).GetProperty("name").GetString());
+    }
+
+    [Theory]
+    [InlineData("/api/cards/search?name=%22Seal%20of%20Fire")]
+    [InlineData("/api/cards/search?name=Seal&combination=Any")]
+    [InlineData("/api/cards/search?name=Seal&combination=All")]
+    public async Task Search_rejects_unmatched_quotes_and_removed_combination_parameter(string url)
+    {
+        var catalog = new FakeCardCatalog();
+        using var factory = CreateFactory(catalog);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(catalog.SearchCalls);
     }
 
     [Fact]

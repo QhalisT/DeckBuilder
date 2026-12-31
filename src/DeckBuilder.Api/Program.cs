@@ -4,6 +4,7 @@ using DeckBuilder.Application.Decklists;
 using DeckBuilder.Application.Decks;
 using DeckBuilder.Application.Images;
 using DeckBuilder.Application.Pdf;
+using DeckBuilder.Application.Search;
 using DeckBuilder.Domain.Search;
 using DeckBuilder.Domain.Cards;
 using DeckBuilder.Infrastructure.Cards;
@@ -55,12 +56,20 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/api/cards/search", async (
     string[]? name,
     CardSearchField? field,
-    SearchTermCombination? combination,
     CardLegalityFormat? legality,
     CardType? type,
     ICardCatalog cardCatalog,
+    HttpRequest request,
     CancellationToken cancellationToken) =>
 {
+    if (request.Query.ContainsKey("combination"))
+    {
+        return Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["combination"] = ["The combination option is no longer supported; all search terms must match."]
+        });
+    }
+
     if (type is not null && !Enum.IsDefined(type.Value))
     {
         return Results.ValidationProblem(new Dictionary<string, string[]>
@@ -69,14 +78,34 @@ app.MapGet("/api/cards/search", async (
         });
     }
 
-    var terms = name ?? [];
-    if (terms.All(string.IsNullOrWhiteSpace))
+    var inputs = name ?? [];
+    if (inputs.All(string.IsNullOrWhiteSpace))
     {
-        terms = [];
+        inputs = [];
     }
 
-    if (terms.Any(string.IsNullOrWhiteSpace) ||
-        (terms.Length == 0 && (type is null || type == CardType.Any)))
+    if (inputs.Any(string.IsNullOrWhiteSpace))
+    {
+        return Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["name"] = ["Search values cannot be empty."]
+        });
+    }
+
+    string[] terms;
+    try
+    {
+        terms = inputs.SelectMany(CardSearchTermParser.Parse).ToArray();
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["name"] = [exception.Message]
+        });
+    }
+
+    if (terms.Length == 0 && (type is null || type == CardType.Any))
     {
         return Results.ValidationProblem(new Dictionary<string, string[]>
         {
@@ -87,7 +116,6 @@ app.MapGet("/api/cards/search", async (
     var criteria = new CardSearchCriteria(
         terms,
         field ?? CardSearchField.CardName,
-        combination ?? SearchTermCombination.Any,
         legality,
         type ?? CardType.Any);
 
