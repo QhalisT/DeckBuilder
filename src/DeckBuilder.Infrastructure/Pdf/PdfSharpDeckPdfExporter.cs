@@ -26,6 +26,20 @@ public sealed class PdfSharpDeckPdfExporter(ICardImageSource imageSource) : IDec
             throw new InvalidDataException("An empty deck cannot be exported to PDF.");
         }
 
+        var plan = DeckPrintPlan.Create(deck);
+        if (plan.MissingMetadata.Count > 0)
+        {
+            var entry = plan.MissingMetadata[0];
+            throw new InvalidDataException(
+                $"Card '{entry.Snapshot?.Name ?? entry.CardId.Value}' has incomplete saved card metadata " +
+                "needed to determine printable images.");
+        }
+
+        if (plan.ImageCount == 0)
+        {
+            throw new InvalidDataException("The deck has no printable images after excluding basic lands.");
+        }
+
         using var document = new PdfDocument();
         document.Info.Title = deck.Name;
         var images = new List<XImage>();
@@ -36,7 +50,7 @@ public sealed class PdfSharpDeckPdfExporter(ICardImageSource imageSource) : IDec
         try
         {
             var slotIndex = 0;
-            foreach (var entry in deck.Entries)
+            foreach (var entry in plan.Entries)
             {
                 var snapshot = entry.Snapshot
                     ?? throw new InvalidDataException(

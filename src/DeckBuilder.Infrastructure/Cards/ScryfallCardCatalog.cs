@@ -30,7 +30,7 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
                     HttpCompletionOption.ResponseHeadersRead,
                     cancellationToken),
                 cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (response.StatusCode == HttpStatusCode.NotFound && page == 1)
             {
                 return cards.AsReadOnly();
             }
@@ -49,6 +49,11 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
             foreach (var item in data.EnumerateArray())
             {
                 var card = ReadCard(item);
+                if (criteria.CardType != CardType.Any && card.TypeLine is null)
+                {
+                    throw new InvalidDataException($"Scryfall returned card '{card.Name}' without a type line.");
+                }
+
                 if (criteria.Matches(card))
                 {
                     cards.Add(card);
@@ -136,10 +141,26 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
         var terms = criteria.SearchTerms.Select(term =>
             $"{field}:\"{term.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"");
 
-        var searchQuery = string.Join(separator, terms);
-        return criteria.LegalityFormat is { } legalityFormat
-            ? $"({searchQuery}) legal:{legalityFormat.ToString().ToLowerInvariant()}"
-            : searchQuery;
+        var parts = new List<string>();
+        if (criteria.SearchTerms.Count > 0)
+        {
+            var searchQuery = string.Join(separator, terms);
+            parts.Add(criteria.LegalityFormat is not null || criteria.CardType != CardType.Any
+                ? $"({searchQuery})"
+                : searchQuery);
+        }
+
+        if (criteria.LegalityFormat is { } legalityFormat)
+        {
+            parts.Add($"legal:{legalityFormat.ToString().ToLowerInvariant()}");
+        }
+
+        if (criteria.CardType != CardType.Any)
+        {
+            parts.Add($"type:{criteria.CardType.ToString().ToLowerInvariant()}");
+        }
+
+        return string.Join(' ', parts);
     }
 
     private static async Task<HttpRequestException> CreateProviderExceptionAsync(
@@ -165,6 +186,7 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
         var name = GetRequiredString(item, "name");
         var faceNames = ReadFaceNames(item, name);
         var oracleText = ReadOracleText(item);
+        var typeLine = ReadTypeLine(item);
         var faces = faceNames
             .Select((faceName, index) => new CardFace(new CardFaceId(cardId, index), faceName))
             .ToArray();
@@ -174,7 +196,32 @@ public sealed class ScryfallCardCatalog(HttpClient httpClient) : ICardCatalog
             GetRequiredString(item, "collector_number"),
             GetRequiredString(item, "lang"));
 
-        return new Card(cardId, name, faces, [printing], oracleText);
+        return new Card(cardId, name, faces, [printing], oracleText, typeLine);
+    }
+
+    private static string? ReadTypeLine(JsonElement item)
+    {
+        if (item.TryGetProperty("type_line", out var typeLine) &&
+            typeLine.ValueKind == JsonValueKind.String &&
+            !string.IsNullOrWhiteSpace(typeLine.GetString()))
+        {
+            return typeLine.GetString();
+        }
+
+        if (item.TryGetProperty("card_faces", out var faces) && faces.ValueKind == JsonValueKind.Array)
+        {
+            var faceTypes = faces.EnumerateArray()
+                .Select(face => face.TryGetProperty("type_line", out var faceType) &&
+                    faceType.ValueKind == JsonValueKind.String ? faceType.GetString() : null)
+                .Where(type => !string.IsNullOrWhiteSpace(type))
+                .ToArray();
+            if (faceTypes.Length > 0)
+            {
+                return string.Join(" // ", faceTypes);
+            }
+        }
+
+        return null;
     }
 
     private static string ReadOracleText(JsonElement item)

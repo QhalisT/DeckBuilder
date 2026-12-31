@@ -86,6 +86,8 @@ public sealed class FileSystemCardImageSource : ICardImageSource, ICardImageCach
                 card.Name,
                 cardFace.Name,
                 card.Faces.Count,
+                card.TypeLine,
+                card.HasOracleText ? card.OracleText : null,
                 cancellationToken);
             return OpenRead(path);
         }
@@ -157,7 +159,10 @@ public sealed class FileSystemCardImageSource : ICardImageSource, ICardImageCach
                 file.LastWriteTimeUtc,
                 metadata.CardName,
                 metadata.FaceName,
-                metadata.FaceCount));
+                metadata.FaceCount,
+                metadata.TypeLine,
+                metadata.OracleText,
+                metadata.Supertypes));
         }
 
         return images
@@ -230,6 +235,8 @@ public sealed class FileSystemCardImageSource : ICardImageSource, ICardImageCach
                 card.Name,
                 face.Name,
                 card.Faces.Count,
+                card.TypeLine,
+                card.HasOracleText ? card.OracleText : null,
                 cancellationToken);
         }
         finally
@@ -331,6 +338,8 @@ public sealed class FileSystemCardImageSource : ICardImageSource, ICardImageCach
             cardName: null,
             faceName: null,
             faceCount: 0,
+            typeLine: null,
+            oracleText: null,
             cancellationToken);
     }
 
@@ -341,14 +350,31 @@ public sealed class FileSystemCardImageSource : ICardImageSource, ICardImageCach
         string? cardName,
         string? faceName,
         int faceCount,
+        string? typeLine,
+        string? oracleText,
         CancellationToken cancellationToken)
     {
         var metadataPath = $"{imagePath}.meta.json";
         var temporaryPath = $"{metadataPath}.{Guid.NewGuid():N}.tmp";
         try
         {
+            if ((string.IsNullOrWhiteSpace(typeLine) || oracleText is null) && File.Exists(metadataPath))
+            {
+                var existingJson = await File.ReadAllTextAsync(metadataPath, cancellationToken);
+                var existingMetadata = JsonSerializer.Deserialize<CacheMetadata>(existingJson)
+                    ?? throw new InvalidDataException($"Image cache metadata '{metadataPath}' is empty.");
+                if (string.IsNullOrWhiteSpace(typeLine))
+                {
+                    typeLine = existingMetadata.TypeLine;
+                }
+
+                oracleText ??= existingMetadata.OracleText;
+            }
+
             var json = JsonSerializer.Serialize(
-                new CacheMetadata(faceId.CardId.Value, faceId.Index, variant, cardName, faceName, faceCount));
+                new CacheMetadata(
+                    faceId.CardId.Value, faceId.Index, variant, cardName, faceName, faceCount, typeLine, oracleText,
+                    CardTypeLine.GetSupertypes(typeLine)));
             await File.WriteAllTextAsync(temporaryPath, json, cancellationToken);
             File.Move(temporaryPath, metadataPath, overwrite: true);
         }
@@ -378,5 +404,8 @@ public sealed class FileSystemCardImageSource : ICardImageSource, ICardImageCach
         CardImageVariant Variant,
         string? CardName,
         string? FaceName,
-        int FaceCount = 0);
+        int FaceCount = 0,
+        string? TypeLine = null,
+        string? OracleText = null,
+        IReadOnlyList<string>? Supertypes = null);
 }

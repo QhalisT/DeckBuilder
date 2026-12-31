@@ -110,6 +110,129 @@ public sealed class FileSystemCardImageSourceTests
     }
 
     [Fact]
+    public async Task Cache_inventory_preserves_known_metadata_and_reads_legacy_entries()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var original = CreateCard("card-1", "printing-1", "https://cards.scryfall.io/large/front/one.jpg");
+            var card = new Card(original.Id, original.Name, original.Faces, original.Printings,
+                oracleText: "Flying\nDraw a card.",
+                typeLine: "Artifact Creature — Golem");
+            using var httpClient = new HttpClient(new FakeScryfallImageHandler(
+                ["https://cards.scryfall.io/large/front/one.jpg"], [1, 2, 3]));
+            var source = new FileSystemCardImageSource(directory, new FakeCardCatalog(card), httpClient);
+            await using (var stream = await source.GetImageAsync(card, card.Faces[0], CardImageVariant.HighResolution))
+            {
+            }
+
+            var cached = Assert.Single(await source.GetCachedImagesAsync());
+            Assert.Equal("Artifact Creature — Golem", cached.TypeLine);
+            Assert.Equal("Flying\nDraw a card.", cached.OracleText);
+            Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<string>>(cached.Supertypes));
+            await using (var stream = await source.GetImageAsync(
+                original, original.Faces[0], CardImageVariant.HighResolution))
+            {
+            }
+            cached = Assert.Single(await source.GetCachedImagesAsync());
+            Assert.Equal("Artifact Creature — Golem", cached.TypeLine);
+            Assert.Equal("Flying\nDraw a card.", cached.OracleText);
+            var metadataPath = Assert.Single(Directory.GetFiles(directory, "*.meta.json"));
+            var json = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(metadataPath))!;
+            json.AsObject().Remove("TypeLine");
+            json.AsObject().Remove("OracleText");
+            json.AsObject().Remove("Supertypes");
+            await File.WriteAllTextAsync(metadataPath, json.ToJsonString());
+
+            cached = Assert.Single(await source.GetCachedImagesAsync());
+            Assert.Null(cached.TypeLine);
+            Assert.Null(cached.OracleText);
+            Assert.Null(cached.Supertypes);
+            await using (var stream = await source.GetImageAsync(card, card.Faces[0], CardImageVariant.HighResolution))
+            {
+            }
+            cached = Assert.Single(await source.GetCachedImagesAsync());
+            Assert.Equal("Artifact Creature — Golem", cached.TypeLine);
+            Assert.Equal("Flying\nDraw a card.", cached.OracleText);
+            Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<string>>(cached.Supertypes));
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Cache_distinguishes_empty_rules_from_unknown_rules()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var original = CreateCard("card-1", "printing-1", "https://cards.scryfall.io/large/front/one.jpg");
+            var withRules = new Card(original.Id, original.Name, original.Faces, original.Printings,
+                oracleText: "Flying", typeLine: "Creature");
+            var withoutRules = new Card(original.Id, original.Name, original.Faces, original.Printings,
+                oracleText: string.Empty, typeLine: "Creature");
+            using var httpClient = new HttpClient(new FakeScryfallImageHandler(
+                ["https://cards.scryfall.io/large/front/one.jpg"], [1, 2, 3]));
+            var source = new FileSystemCardImageSource(directory, new FakeCardCatalog(withRules), httpClient);
+            await using (var stream = await source.GetImageAsync(withRules, withRules.Faces[0], CardImageVariant.HighResolution))
+            {
+            }
+            await using (var stream = await source.GetImageAsync(withoutRules, withoutRules.Faces[0], CardImageVariant.HighResolution))
+            {
+            }
+            await using (var stream = await source.GetImageAsync(original, original.Faces[0], CardImageVariant.HighResolution))
+            {
+            }
+
+            var cached = Assert.Single(await source.GetCachedImagesAsync());
+            Assert.Equal(string.Empty, cached.OracleText);
+            Assert.Equal("Creature", cached.TypeLine);
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Cache_saves_full_type_and_rules_for_each_face()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var original = CreateCard("card-1", "printing-1",
+                "https://cards.scryfall.io/large/front/front.jpg",
+                "https://cards.scryfall.io/large/back/back.jpg");
+            var card = new Card(original.Id, original.Name, original.Faces, original.Printings,
+                oracleText: "Front text\nBack text", typeLine: "Legendary Creature // Basic Snow Land");
+            using var httpClient = new HttpClient(new FakeScryfallImageHandler(
+                ["https://cards.scryfall.io/large/front/front.jpg", "https://cards.scryfall.io/large/back/back.jpg"],
+                [1, 2, 3]));
+            var source = new FileSystemCardImageSource(directory, new FakeCardCatalog(card), httpClient);
+            foreach (var face in card.Faces)
+            {
+                await using var stream = await source.GetImageAsync(card, face, CardImageVariant.HighResolution);
+            }
+
+            var reloaded = new FileSystemCardImageSource(directory, new FakeCardCatalog(card), httpClient);
+            var images = await reloaded.GetCachedImagesAsync();
+            Assert.Equal(2, images.Count);
+            Assert.All(images, image =>
+            {
+                Assert.Equal("Legendary Creature // Basic Snow Land", image.TypeLine);
+                Assert.Equal("Front text\nBack text", image.OracleText);
+                Assert.Equal(["Legendary", "Basic", "Snow"], image.Supertypes);
+            });
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
     public async Task Two_card_faces_use_separate_cached_images()
     {
         var directory = CreateTestDirectory();

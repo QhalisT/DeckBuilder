@@ -73,6 +73,77 @@ public sealed class CardSearchApiTests
         Assert.Empty(catalog.SearchCalls);
     }
 
+    [Fact]
+    public async Task Search_filters_by_type_and_returns_the_type_line()
+    {
+        var id = new CardId("card-1");
+        var catalog = new FakeCardCatalog(
+            new Card(id, "Example", [new CardFace(new CardFaceId(id, 0), "Example")],
+                typeLine: "Artifact Creature — Golem"),
+            CreateCard("card-2", "Example land"));
+        using var factory = CreateFactory(catalog);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/cards/search?name=Example&type=Creature");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(CardType.Creature, Assert.Single(catalog.SearchCalls).CardType);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("Artifact Creature — Golem",
+            Assert.Single(document.RootElement.EnumerateArray()).GetProperty("typeLine").GetString());
+    }
+
+    [Theory]
+    [InlineData("/api/cards/search?type=Creature&legality=Modern")]
+    [InlineData("/api/cards/search?name=%20&type=Creature&legality=Modern")]
+    public async Task Search_accepts_empty_text_with_a_specific_type(string url)
+    {
+        var id = new CardId("card-1");
+        var catalog = new FakeCardCatalog(
+            new Card(id, "Example", [new CardFace(new CardFaceId(id, 0), "Example")],
+                typeLine: "Creature — Wizard"));
+        using var factory = CreateFactory(catalog);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var criteria = Assert.Single(catalog.SearchCalls);
+        Assert.Empty(criteria.SearchTerms);
+        Assert.Equal(CardType.Creature, criteria.CardType);
+        Assert.Equal(CardLegalityFormat.Modern, criteria.LegalityFormat);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("Example", Assert.Single(document.RootElement.EnumerateArray()).GetProperty("name").GetString());
+    }
+
+    [Theory]
+    [InlineData("/api/cards/search?type=Any&legality=Modern")]
+    [InlineData("/api/cards/search?name=Example&name=%20&type=Creature")]
+    public async Task Search_rejects_unrestricted_or_malformed_empty_text(string url)
+    {
+        var catalog = new FakeCardCatalog();
+        using var factory = CreateFactory(catalog);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(catalog.SearchCalls);
+    }
+
+    [Fact]
+    public async Task Search_rejects_unknown_numeric_card_type()
+    {
+        var catalog = new FakeCardCatalog();
+        using var factory = CreateFactory(catalog);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/cards/search?name=Example&type=999");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(catalog.SearchCalls);
+    }
+
     private static WebApplicationFactory<Program> CreateFactory(FakeCardCatalog catalog) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             builder.ConfigureServices(services =>

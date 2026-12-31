@@ -10,7 +10,8 @@ public sealed class CardSearchCriteria
         IEnumerable<string> searchTerms,
         CardSearchField searchField = CardSearchField.CardName,
         SearchTermCombination termCombination = SearchTermCombination.Any,
-        CardLegalityFormat? legalityFormat = null)
+        CardLegalityFormat? legalityFormat = null,
+        CardType cardType = CardType.Any)
     {
         ArgumentNullException.ThrowIfNull(searchTerms);
         if (!Enum.IsDefined(searchField))
@@ -28,6 +29,11 @@ public sealed class CardSearchCriteria
             throw new ArgumentOutOfRangeException(nameof(legalityFormat));
         }
 
+        if (!Enum.IsDefined(cardType))
+        {
+            throw new ArgumentOutOfRangeException(nameof(cardType));
+        }
+
         var terms = searchTerms
             .Select(term => string.IsNullOrWhiteSpace(term)
                 ? throw new ArgumentException("Search terms cannot be empty.", nameof(searchTerms))
@@ -35,15 +41,16 @@ public sealed class CardSearchCriteria
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        if (terms.Length == 0)
+        if (terms.Length == 0 && cardType == CardType.Any)
         {
-            throw new ArgumentException("At least one search term is required.", nameof(searchTerms));
+            throw new ArgumentException("Enter a search term or select a specific card type.", nameof(searchTerms));
         }
 
         _searchTerms = Array.AsReadOnly(terms);
         SearchField = searchField;
         TermCombination = termCombination;
         LegalityFormat = legalityFormat;
+        CardType = cardType;
     }
 
     public IReadOnlyList<string> SearchTerms => _searchTerms;
@@ -53,6 +60,8 @@ public sealed class CardSearchCriteria
     public SearchTermCombination TermCombination { get; }
 
     public CardLegalityFormat? LegalityFormat { get; }
+
+    public CardType CardType { get; }
 
     public bool MatchesName(string cardName)
     {
@@ -69,11 +78,26 @@ public sealed class CardSearchCriteria
             CardSearchField.RulesText => card.OracleText,
             _ => throw new InvalidOperationException("The search criteria contain an unknown search field.")
         };
-        return MatchesText(searchableText);
+        return MatchesText(searchableText) && MatchesType(card.TypeLine);
+    }
+
+    private bool MatchesType(string? typeLine)
+    {
+        if (CardType == CardType.Any)
+        {
+            return true;
+        }
+
+        return CardTypeLine.ContainsCardType(typeLine, CardType);
     }
 
     private bool MatchesText(string text)
     {
+        if (_searchTerms.Count == 0)
+        {
+            return true;
+        }
+
         bool Matches(string term) => text.Contains(term, StringComparison.OrdinalIgnoreCase);
 
         return TermCombination switch

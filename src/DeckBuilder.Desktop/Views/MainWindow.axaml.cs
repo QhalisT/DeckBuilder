@@ -12,7 +12,9 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using DeckBuilder.Application.Decklists;
+using DeckBuilder.Application.Decks;
 using DeckBuilder.Application.Images;
+using DeckBuilder.Application.Pdf;
 using DeckBuilder.Domain.Cards;
 using DeckBuilder.Domain.Decks;
 using DeckBuilder.Domain.Search;
@@ -34,9 +36,7 @@ public sealed partial class MainWindow : Window
     private bool _isRestoringWindowPlacement;
     private bool _isDeckOperationInProgress;
     private bool _isSearchInProgress;
-    private bool _isSearchCriteriaReady;
     private CancellationTokenSource? _deckOperationCancellation;
-    private CancellationTokenSource? _searchCriteriaChangeCancellation;
     private CancellationTokenSource? _previewLoadCancellation;
     private CancellationTokenSource? _deckTooltipLoadCancellation;
     private readonly List<Bitmap> _selectedCardPreviewBitmaps = [];
@@ -53,7 +53,6 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Opened += async (_, _) =>
         {
-            _isSearchCriteriaReady = true;
             RestoreWindowPlacement();
             await RunUiActionAsync(async () =>
             {
@@ -67,7 +66,6 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _deckOperationCancellation?.Cancel();
-            CancelPendingSearchCriteriaChange();
             _previewLoadCancellation?.Cancel();
             _deckTooltipLoadCancellation?.Cancel();
             _deckTooltipLoadCancellation?.Dispose();
@@ -327,7 +325,6 @@ public sealed partial class MainWindow : Window
     private async void Search_Click(object? sender, RoutedEventArgs e) =>
         await RunUiActionAsync(async () =>
         {
-            CancelPendingSearchCriteriaChange();
             if (_isSearchInProgress)
             {
                 return;
@@ -340,6 +337,7 @@ public sealed partial class MainWindow : Window
             SearchFieldBox.IsEnabled = false;
             CombinationBox.IsEnabled = false;
             LegalityBox.IsEnabled = false;
+            CardTypeBox.IsEnabled = false;
             try
             {
                 ClearSearchPreview();
@@ -348,7 +346,8 @@ public sealed partial class MainWindow : Window
                     terms,
                     Enum.Parse<CardSearchField>(SelectedTag(SearchFieldBox), ignoreCase: true),
                     Enum.Parse<SearchTermCombination>(SelectedTag(CombinationBox), ignoreCase: true),
-                    Enum.Parse<CardLegalityFormat>(SelectedTag(LegalityBox), ignoreCase: true));
+                    Enum.Parse<CardLegalityFormat>(SelectedTag(LegalityBox), ignoreCase: true),
+                    Enum.Parse<CardType>(SelectedTag(CardTypeBox), ignoreCase: true));
                 var searchTask = _services.CardCatalog.SearchAsync(criteria);
                 if (await Task.WhenAny(searchTask, Task.Delay(TimeSpan.FromMilliseconds(200))) != searchTask)
                 {
@@ -371,50 +370,10 @@ public sealed partial class MainWindow : Window
                 SearchFieldBox.IsEnabled = true;
                 CombinationBox.IsEnabled = true;
                 LegalityBox.IsEnabled = true;
+                CardTypeBox.IsEnabled = true;
                 _isSearchInProgress = false;
             }
         });
-
-    private void SearchCriteria_SelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (!_isSearchCriteriaReady || _isSearchInProgress)
-        {
-            return;
-        }
-
-        CancelPendingSearchCriteriaChange();
-        var cancellation = new CancellationTokenSource();
-        _searchCriteriaChangeCancellation = cancellation;
-        _ = SearchAfterCriteriaChangeAsync(cancellation);
-    }
-
-    private async Task SearchAfterCriteriaChangeAsync(CancellationTokenSource cancellation)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(150), cancellation.Token);
-            if (string.IsNullOrWhiteSpace(SearchTermsBox.Text))
-            {
-                ClearSearch_Click(this, new RoutedEventArgs());
-            }
-            else
-            {
-                Search_Click(this, new RoutedEventArgs());
-            }
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-        }
-        finally
-        {
-            if (ReferenceEquals(_searchCriteriaChangeCancellation, cancellation))
-            {
-                _searchCriteriaChangeCancellation = null;
-            }
-
-            cancellation.Dispose();
-        }
-    }
 
     private void SearchTermsBox_KeyDown(object? sender, KeyEventArgs e)
     {
@@ -429,7 +388,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(SearchTermsBox.Text))
+        if (ShouldClearEmptySearch())
         {
             ClearSearch_Click(sender, e);
             return;
@@ -438,10 +397,13 @@ public sealed partial class MainWindow : Window
         Search_Click(sender, e);
     }
 
+    private bool ShouldClearEmptySearch() =>
+        string.IsNullOrWhiteSpace(SearchTermsBox.Text) &&
+        Enum.Parse<CardType>(SelectedTag(CardTypeBox), ignoreCase: true) == CardType.Any;
+
     private async void ClearSearch_Click(object? sender, RoutedEventArgs e) =>
         await RunUiActionAsync(() =>
         {
-            CancelPendingSearchCriteriaChange();
             SearchResults.ItemsSource = null;
             ClearSearchPreview();
             SetStatus("Search results cleared.");
@@ -458,49 +420,81 @@ public sealed partial class MainWindow : Window
                 throw new InvalidOperationException("Select one or more search results to add.");
             }
 
-            var cancellation = BeginDeckOperation("Adding cards to deck");
-            try
-            {
-                var imageFaces = cards
-                    .SelectMany(card => card.Faces.Select(face => (Card: card, Face: face)))
-                    .ToArray();
-                UpdateDeckImportProgress(new DeckImportProgress("Caching card images", 0, imageFaces.Length));
-                for (var index = 0; index < imageFaces.Length; index++)
-                {
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    await using var image = await _services.ImageSource.GetImageAsync(
-                        imageFaces[index].Card,
-                        imageFaces[index].Face,
-                        CardImageVariant.HighResolution,
-                        cancellation.Token);
-                    UpdateDeckImportProgress(new DeckImportProgress(
-                        "Caching card images",
-                        index + 1,
-                        imageFaces.Length));
-                }
-
-                var updatedDeck = deck;
-                foreach (var card in cards)
-                {
-                    updatedDeck = updatedDeck.AddCard(card);
-                    _cardCache[card.Id] = card;
-                }
-
-                cancellation.Token.ThrowIfCancellationRequested();
-                await _services.DeckRepository.SaveAsync(updatedDeck, cancellation.Token);
-                _currentDeck = updatedDeck;
-                await LoadDecksAsync(_currentDeck.Id);
-                SetStatus($"Added {cards.Length} card(s) to '{_currentDeck.Name}'.");
-            }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-            {
-                SetStatus("Adding cards canceled.");
-            }
-            finally
-            {
-                EndDeckOperation(cancellation);
-            }
+            await AddCardsToDeckAsync(deck, cards);
         });
+
+    private async void SearchResultContextMenu_Opened(object? sender, RoutedEventArgs e) =>
+        await RunUiActionAsync(() =>
+        {
+            var menu = sender as ContextMenu
+                ?? throw new InvalidOperationException("The search result menu is unavailable.");
+            var item = menu.Items.OfType<MenuItem>().Single();
+            item.IsEnabled = false;
+            item.Tag = null;
+            var card = item.DataContext as Card
+                ?? throw new InvalidOperationException("The selected search result is unavailable.");
+            var selectedCards = SearchResults.SelectedItems?.OfType<Card>().ToArray() ?? [];
+            var cards = SearchResultSelection.ForContextMenu(card, selectedCards);
+            item.Tag = cards;
+            item.Header = cards.Length > 1 ? "Add Cards to deck" : "Add Card to deck";
+            item.IsEnabled = true;
+            return Task.CompletedTask;
+        });
+
+    private async void SearchResultAddToDeck_Click(object? sender, RoutedEventArgs e) =>
+        await RunUiActionAsync(async () =>
+        {
+            var deck = RequiredCurrentDeck();
+            var cards = (sender as MenuItem)?.Tag as Card[]
+                ?? throw new InvalidOperationException("The selected search result is unavailable.");
+            await AddCardsToDeckAsync(deck, cards);
+        });
+
+    private async Task AddCardsToDeckAsync(Deck deck, Card[] cards)
+    {
+        var cancellation = BeginDeckOperation("Adding cards to deck");
+        try
+        {
+            var imageFaces = cards
+                .SelectMany(card => card.Faces.Select(face => (Card: card, Face: face)))
+                .ToArray();
+            UpdateDeckImportProgress(new DeckImportProgress("Caching card images", 0, imageFaces.Length));
+            for (var index = 0; index < imageFaces.Length; index++)
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                await using var image = await _services.ImageSource.GetImageAsync(
+                    imageFaces[index].Card,
+                    imageFaces[index].Face,
+                    CardImageVariant.HighResolution,
+                    cancellation.Token);
+                UpdateDeckImportProgress(new DeckImportProgress(
+                    "Caching card images",
+                    index + 1,
+                    imageFaces.Length));
+            }
+
+            var updatedDeck = deck;
+            foreach (var card in cards)
+            {
+                updatedDeck = updatedDeck.AddCard(card);
+                _cardCache[card.Id] = card;
+            }
+
+            cancellation.Token.ThrowIfCancellationRequested();
+            await _services.DeckRepository.SaveAsync(updatedDeck, cancellation.Token);
+            _currentDeck = updatedDeck;
+            await LoadDecksAsync(_currentDeck.Id);
+            SetStatus($"Added {cards.Length} card(s) to '{_currentDeck.Name}'.");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            SetStatus("Adding cards canceled.");
+        }
+        finally
+        {
+            EndDeckOperation(cancellation);
+        }
+    }
 
     private async void SearchResults_SelectionChanged(object? sender, SelectionChangedEventArgs e) =>
         await LoadSelectedCardPreviewAsync();
@@ -611,7 +605,7 @@ public sealed partial class MainWindow : Window
         {
             var deck = RequiredCurrentDeck();
             var formatId = SelectedImportFormat() ?? QuantityNameDecklistFormat.Id;
-            var content = await _services.DecklistExport.ExportAsync(deck, formatId);
+            var content = await _services.DecklistExport.ExportAsync(OrderDeckForDisplay(deck), formatId);
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Export decklist",
@@ -645,7 +639,8 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            await using (var pdf = await _services.PdfExporter.ExportAsync(deck))
+            await using (var pdf = await _services.PdfExporter.ExportAsync(
+                DeckWithCachedPrintMetadata(OrderDeckForDisplay(deck))))
             await using (var output = await file.OpenWriteAsync())
             {
                 await pdf.CopyToAsync(output);
@@ -708,18 +703,24 @@ public sealed partial class MainWindow : Window
     private async Task LoadCachedCardMetadataAsync(CancellationToken cancellationToken = default)
     {
         var images = await _services.ImageCacheInventory.GetCachedImagesAsync(cancellationToken);
-        foreach (var cardImages in images
-            .Where(image => image.Variant == CardImageVariant.HighResolution && image.FaceCount > 0)
-            .Where(image => !string.IsNullOrWhiteSpace(image.CardName) &&
-                !string.IsNullOrWhiteSpace(image.FaceName))
-            .GroupBy(image => image.FaceId.CardId))
+        foreach (var cardImages in images.GroupBy(image => image.FaceId.CardId))
         {
-            var faceImages = cardImages
+            var highResolutionImages = cardImages
+                .Where(image => image.Variant == CardImageVariant.HighResolution && image.FaceCount > 0)
+                .Where(image => !string.IsNullOrWhiteSpace(image.CardName) &&
+                    !string.IsNullOrWhiteSpace(image.FaceName))
+                .ToArray();
+            if (highResolutionImages.Length == 0)
+            {
+                continue;
+            }
+
+            var faceImages = highResolutionImages
                 .GroupBy(image => image.FaceId.Index)
                 .Select(group => group.First())
                 .OrderBy(image => image.FaceId.Index)
                 .ToArray();
-            var faceCount = cardImages.Max(image => image.FaceCount);
+            var faceCount = highResolutionImages.Max(image => image.FaceCount);
             if (faceImages.Length != faceCount ||
                 faceImages.Where((image, index) => image.FaceId.Index != index).Any())
             {
@@ -730,8 +731,13 @@ public sealed partial class MainWindow : Window
                 .Select(image => new CardFace(image.FaceId, image.FaceName!))
                 .ToArray();
 
-            var cardImage = cardImages.First(image => !string.IsNullOrWhiteSpace(image.CardName));
-            _cardCache[cardImages.Key] = new Card(cardImages.Key, cardImage.CardName!, faces);
+            var cardImage = faceImages[0];
+            var typeLine = cardImages.Select(image => image.TypeLine)
+                .FirstOrDefault(type => !string.IsNullOrWhiteSpace(type));
+            var oracleText = cardImages.Select(image => image.OracleText)
+                .FirstOrDefault(text => text is not null);
+            _cardCache[cardImages.Key] = new Card(
+                cardImages.Key, cardImage.CardName!, faces, oracleText: oracleText, typeLine: typeLine);
         }
     }
 
@@ -751,21 +757,39 @@ public sealed partial class MainWindow : Window
 
         CurrentDeckTitle.Text = _currentDeck.Name;
         var totalCards = _currentDeck.Entries.Sum(entry => entry.Quantity);
-        DeckSummary.Text = $"{totalCards} card(s) · {_currentDeck.Entries.Count} distinct";
-        foreach (var entry in _currentDeck.Entries)
+        var printPlan = DeckPrintPlan.Create(DeckWithCachedPrintMetadata(_currentDeck));
+        var imageCount = printPlan.ImageCount is { } count
+            ? $"{count} image(s) to print"
+            : "image count unavailable (missing card metadata)";
+        DeckSummary.Text = $"{totalCards} card(s) · {_currentDeck.Entries.Count} distinct · {imageCount}";
+        DeckEntryGroup? previousGroup = null;
+        foreach (var entry in OrderDeckForDisplay(_currentDeck).Entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             _cardCache.TryGetValue(entry.CardId, out var card);
+            var group = DeckEntryGrouping.GetGroup(entry, EntryTypeLine(entry));
+            if (group != previousGroup)
+            {
+                DeckEntriesPanel.Children.Add(new TextBlock
+                {
+                    Text = group == DeckEntryGroup.Other ? "Other cards" : group.ToString(),
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = Brushes.DarkSlateGray,
+                    Margin = new Thickness(4, 8, 4, 2)
+                });
+                previousGroup = group;
+            }
 
             var row = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto,Auto"),
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
                 Margin = new Thickness(0, 0, 0, 2)
             };
+            var foreground = entry.IsCommander ? Brushes.Red : Brushes.DarkSlateGray;
             var cardName = new TextBlock
             {
-                Text = card?.Name ?? entry.CardId.Value,
-                Foreground = Brushes.DarkSlateGray,
+                Text = EntryName(entry),
+                Foreground = foreground,
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(4)
@@ -776,51 +800,105 @@ public sealed partial class MainWindow : Window
             var quantityText = new TextBlock
             {
                 Text = entry.Quantity.ToString(),
-                Foreground = Brushes.DarkSlateGray,
+                Foreground = foreground,
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                 Width = 28,
                 TextAlignment = TextAlignment.Center
             };
-            var decrement = new Button
-            {
-                Content = "-",
-                IsEnabled = entry.Quantity > 1,
-                Background = Brushes.White,
-                Foreground = Brushes.DarkSlateGray,
-                BorderBrush = Brushes.SlateGray
-            };
-            decrement.Click += async (_, _) => await ChangeQuantityAsync(entry, entry.Quantity - 1);
-            var increment = new Button
-            {
-                Content = "+",
-                Background = Brushes.White,
-                Foreground = Brushes.DarkSlateGray,
-                BorderBrush = Brushes.SlateGray
-            };
-            increment.Click += async (_, _) => await ChangeQuantityAsync(entry, checked(entry.Quantity + 1));
-            var remove = new Button
-            {
-                Content = "Remove",
-                Background = Brushes.Firebrick,
-                Foreground = Brushes.White,
-                BorderBrush = Brushes.Firebrick
-            };
-            remove.Click += async (_, _) => await RemoveCardAsync(entry);
             Grid.SetColumn(quantityText, 1);
-            Grid.SetColumn(decrement, 2);
-            Grid.SetColumn(increment, 3);
-            Grid.SetColumn(remove, 4);
             row.Children.Add(quantityText);
-            row.Children.Add(decrement);
-            row.Children.Add(increment);
-            row.Children.Add(remove);
+            var commanderMenuItem = new MenuItem
+            {
+                Header = "Commander",
+                ToggleType = MenuItemToggleType.CheckBox,
+                IsChecked = entry.IsCommander
+            };
+            commanderMenuItem.Click += async (_, _) =>
+            {
+                commanderMenuItem.IsEnabled = false;
+                try
+                {
+                    if (!await SetCommanderAsync(entry, !entry.IsCommander))
+                    {
+                        commanderMenuItem.IsChecked = entry.IsCommander;
+                    }
+                }
+                finally
+                {
+                    commanderMenuItem.IsEnabled = true;
+                }
+            };
+            var increaseMenuItem = new MenuItem
+            {
+                Header = "Increase Count",
+                IsEnabled = entry.Quantity < int.MaxValue
+            };
+            increaseMenuItem.Click += async (_, _) => await ChangeQuantityAsync(entry, checked(entry.Quantity + 1));
+            var decreaseMenuItem = new MenuItem
+            {
+                Header = "Decrease Count",
+                IsEnabled = entry.Quantity > 1
+            };
+            decreaseMenuItem.Click += async (_, _) => await ChangeQuantityAsync(entry, entry.Quantity - 1);
+            var removeMenuItem = new MenuItem { Header = "Remove Card" };
+            removeMenuItem.Click += async (_, _) => await RemoveCardAsync(entry);
             DeckEntriesPanel.Children.Add(new Border
             {
+                Background = Brushes.Transparent,
                 BorderBrush = Brushes.LightGray,
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Child = row
+                Child = row,
+                ContextMenu = new ContextMenu
+                {
+                    Items =
+                    {
+                        commanderMenuItem,
+                        new Separator(),
+                        increaseMenuItem,
+                        decreaseMenuItem,
+                        new Separator(),
+                        removeMenuItem
+                    }
+                }
             });
         }
+    }
+
+    private string EntryName(DeckEntry entry) =>
+        _cardCache.TryGetValue(entry.CardId, out var cached)
+            ? cached.Name
+            : entry.Snapshot?.Name ?? entry.CardId.Value;
+
+    private string? EntryTypeLine(DeckEntry entry) =>
+        _cardCache.TryGetValue(entry.CardId, out var cached)
+            ? cached.TypeLine ?? entry.Snapshot?.TypeLine
+            : entry.Snapshot?.TypeLine;
+
+    private Deck OrderDeckForDisplay(Deck deck) =>
+        DeckEntryGrouping.OrderDeck(deck, EntryName, EntryTypeLine);
+
+    private Deck DeckWithCachedPrintMetadata(Deck deck)
+    {
+        var entries = deck.Entries.Select(entry =>
+        {
+            if (!_cardCache.TryGetValue(entry.CardId, out var card))
+            {
+                return entry;
+            }
+
+            var snapshot = entry.Snapshot;
+            if (snapshot is null)
+            {
+                snapshot = CardSnapshot.FromCard(card);
+            }
+            else if (snapshot.TypeLine is null && card.TypeLine is not null)
+            {
+                snapshot = new CardSnapshot(snapshot.Name, snapshot.FaceNames, card.TypeLine);
+            }
+
+            return new DeckEntry(entry.CardId, entry.Quantity, entry.PrintingId, snapshot, entry.IsCommander);
+        });
+        return new Deck(deck.Id, deck.Name, entries);
     }
 
     private void ConfigureDeckCardTooltip(
@@ -1134,6 +1212,18 @@ public sealed partial class MainWindow : Window
             await LoadDecksAsync(_currentDeck.Id);
         });
 
+    private Task<bool> SetCommanderAsync(DeckEntry entry, bool isCommander) =>
+        RunUiActionAsync(async () =>
+        {
+            _currentDeck = await _services.DeckService.SetCommanderAsync(
+                RequiredCurrentDeck().Id,
+                entry.CardId,
+                isCommander,
+                entry.PrintingId);
+            await LoadDecksAsync(_currentDeck.Id);
+            return true;
+        });
+
     private async Task RemoveCardAsync(DeckEntry entry) =>
         await RunUiActionAsync(async () =>
         {
@@ -1383,6 +1473,7 @@ public sealed partial class MainWindow : Window
         SearchFieldBox = GetNamedControl<ComboBox>("SearchFieldBox");
         CombinationBox = GetNamedControl<ComboBox>("CombinationBox");
         LegalityBox = GetNamedControl<ComboBox>("LegalityBox");
+        CardTypeBox = GetNamedControl<ComboBox>("CardTypeBox");
         SearchTermsBox = GetNamedControl<TextBox>("SearchTermsBox");
         SearchButton = GetNamedControl<Button>("SearchButton");
         ClearSearchButton = GetNamedControl<Button>("ClearSearchButton");
@@ -1400,13 +1491,6 @@ public sealed partial class MainWindow : Window
         DeckSummary = GetNamedControl<TextBlock>("DeckSummary");
         StatusText = GetNamedControl<TextBlock>("StatusText");
         DeckEntriesPanel = GetNamedControl<StackPanel>("DeckEntriesPanel");
-    }
-
-    private void CancelPendingSearchCriteriaChange()
-    {
-        var cancellation = _searchCriteriaChangeCancellation;
-        _searchCriteriaChangeCancellation = null;
-        cancellation?.Cancel();
     }
 
     private T GetNamedControl<T>(string name) where T : Control =>

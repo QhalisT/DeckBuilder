@@ -5,6 +5,7 @@ using DeckBuilder.Application.Decks;
 using DeckBuilder.Application.Images;
 using DeckBuilder.Application.Pdf;
 using DeckBuilder.Domain.Search;
+using DeckBuilder.Domain.Cards;
 using DeckBuilder.Infrastructure.Cards;
 using DeckBuilder.Infrastructure.Decks;
 using DeckBuilder.Infrastructure.Images;
@@ -56,22 +57,39 @@ app.MapGet("/api/cards/search", async (
     CardSearchField? field,
     SearchTermCombination? combination,
     CardLegalityFormat? legality,
+    CardType? type,
     ICardCatalog cardCatalog,
     CancellationToken cancellationToken) =>
 {
-    if (name is null || name.Length == 0 || name.Any(string.IsNullOrWhiteSpace))
+    if (type is not null && !Enum.IsDefined(type.Value))
     {
         return Results.ValidationProblem(new Dictionary<string, string[]>
         {
-            ["name"] = ["At least one non-empty search term is required."]
+            ["type"] = ["The card type is not supported."]
+        });
+    }
+
+    var terms = name ?? [];
+    if (terms.All(string.IsNullOrWhiteSpace))
+    {
+        terms = [];
+    }
+
+    if (terms.Any(string.IsNullOrWhiteSpace) ||
+        (terms.Length == 0 && (type is null || type == CardType.Any)))
+    {
+        return Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["name"] = ["Enter a non-empty search term or select a specific card type."]
         });
     }
 
     var criteria = new CardSearchCriteria(
-        name,
+        terms,
         field ?? CardSearchField.CardName,
         combination ?? SearchTermCombination.Any,
-        legality);
+        legality,
+        type ?? CardType.Any);
 
     var cards = await cardCatalog.SearchAsync(criteria, cancellationToken);
     return Results.Ok(cards.Select(CardSearchResponse.FromDomain));

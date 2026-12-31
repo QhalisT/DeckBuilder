@@ -8,7 +8,8 @@ public sealed record DeckEntry
         CardId cardId,
         int quantity,
         CardPrintingId? printingId = null,
-        CardSnapshot? snapshot = null)
+        CardSnapshot? snapshot = null,
+        bool isCommander = false)
     {
         ArgumentNullException.ThrowIfNull(cardId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
@@ -22,6 +23,7 @@ public sealed record DeckEntry
         Quantity = quantity;
         PrintingId = printingId;
         Snapshot = snapshot;
+        IsCommander = isCommander;
     }
 
     public CardId CardId { get; }
@@ -31,4 +33,6 @@ public sealed record DeckEntry
     public CardPrintingId? PrintingId { get; }
 
     public CardSnapshot? Snapshot { get; }
+
+    public bool IsCommander { get; }
 }

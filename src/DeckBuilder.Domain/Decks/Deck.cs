@@ -23,6 +23,17 @@ public sealed class Deck
             throw new ArgumentException("A deck cannot contain duplicate card and printing entries.", nameof(entries));
         }
 
+        var commanders = entryList.Where(entry => entry.IsCommander).ToArray();
+        if (commanders.Length > 2)
+        {
+            throw new ArgumentException("A deck may have at most two commanders.", nameof(entries));
+        }
+
+        if (commanders.Select(entry => entry.CardId).Distinct().Count() != commanders.Length)
+        {
+            throw new ArgumentException("The same card cannot be selected as commander more than once.", nameof(entries));
+        }
+
         Id = id;
         Name = name.Trim();
         _entries = Array.AsReadOnly(entryList);
@@ -63,11 +74,20 @@ public sealed class Deck
         else
         {
             var existingEntry = updatedEntries[index];
+            var updatedSnapshot = addedEntry.Snapshot ?? existingEntry.Snapshot;
+            if (updatedSnapshot is not null && updatedSnapshot.TypeLine is null &&
+                existingEntry.Snapshot?.TypeLine is { } existingTypeLine)
+            {
+                updatedSnapshot = new CardSnapshot(
+                    updatedSnapshot.Name, updatedSnapshot.FaceNames, existingTypeLine);
+            }
+
             updatedEntries[index] = new DeckEntry(
                 existingEntry.CardId,
                 checked(existingEntry.Quantity + addedEntry.Quantity),
                 existingEntry.PrintingId,
-                addedEntry.Snapshot ?? existingEntry.Snapshot);
+                updatedSnapshot,
+                existingEntry.IsCommander);
         }
 
         return new Deck(Id, Name, updatedEntries);
@@ -89,7 +109,25 @@ public sealed class Deck
             replacement.CardId,
             replacement.Quantity,
             replacement.PrintingId,
-            updatedEntries[index].Snapshot);
+            updatedEntries[index].Snapshot,
+            updatedEntries[index].IsCommander);
+        return new Deck(Id, Name, updatedEntries);
+    }
+
+    public Deck SetCommander(CardId cardId, bool isCommander, CardPrintingId? printingId = null)
+    {
+        ArgumentNullException.ThrowIfNull(cardId);
+        var updatedEntries = _entries.ToList();
+        var index = updatedEntries.FindIndex(entry =>
+            entry.CardId == cardId && entry.PrintingId == printingId);
+        if (index < 0)
+        {
+            throw new KeyNotFoundException("The card is not in this deck.");
+        }
+
+        var entry = updatedEntries[index];
+        updatedEntries[index] = new DeckEntry(
+            entry.CardId, entry.Quantity, entry.PrintingId, entry.Snapshot, isCommander);
         return new Deck(Id, Name, updatedEntries);
     }
 

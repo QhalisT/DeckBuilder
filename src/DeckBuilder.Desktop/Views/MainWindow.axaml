@@ -104,7 +104,7 @@
           <TextBlock Text="Search cards" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10" />
           <WrapPanel Grid.Row="1" Margin="0,0,0,10">
             <TextBox x:Name="SearchTermsBox" PlaceholderText="Names separated by commas (e.g. Seal, &quot;Seal of Fire&quot;)" Width="360" Margin="0,0,8,0" KeyDown="SearchTermsBox_KeyDown" />
-            <ComboBox x:Name="SearchFieldBox" Width="125" SelectedIndex="0" Margin="0,0,8,0" SelectionChanged="SearchCriteria_SelectionChanged">
+            <ComboBox x:Name="SearchFieldBox" Width="125" SelectedIndex="0" Margin="0,0,8,0">
               <ComboBoxItem Content="Card name" Tag="CardName" />
               <ComboBoxItem Content="Rules text" Tag="RulesText" />
             </ComboBox>
@@ -112,8 +112,27 @@
               <ComboBoxItem Content="Any term" Tag="Any" />
               <ComboBoxItem Content="All terms" Tag="All" />
             </ComboBox>
+            <TextBlock Text="Type" VerticalAlignment="Center" Margin="0,0,4,0" />
+            <ComboBox x:Name="CardTypeBox" Width="135" SelectedIndex="0" Margin="0,0,8,0">
+              <ComboBoxItem Content="Any" Tag="Any" />
+              <ComboBoxItem Content="Artifact" Tag="Artifact" />
+              <ComboBoxItem Content="Battle" Tag="Battle" />
+              <ComboBoxItem Content="Conspiracy" Tag="Conspiracy" />
+              <ComboBoxItem Content="Creature" Tag="Creature" />
+              <ComboBoxItem Content="Dungeon" Tag="Dungeon" />
+              <ComboBoxItem Content="Enchantment" Tag="Enchantment" />
+              <ComboBoxItem Content="Instant" Tag="Instant" />
+              <ComboBoxItem Content="Kindred" Tag="Kindred" />
+              <ComboBoxItem Content="Land" Tag="Land" />
+              <ComboBoxItem Content="Phenomenon" Tag="Phenomenon" />
+              <ComboBoxItem Content="Plane" Tag="Plane" />
+              <ComboBoxItem Content="Planeswalker" Tag="Planeswalker" />
+              <ComboBoxItem Content="Scheme" Tag="Scheme" />
+              <ComboBoxItem Content="Sorcery" Tag="Sorcery" />
+              <ComboBoxItem Content="Vanguard" Tag="Vanguard" />
+            </ComboBox>
             <TextBlock Text="Legal in" VerticalAlignment="Center" Margin="0,0,4,0" />
-            <ComboBox x:Name="LegalityBox" Width="125" SelectedIndex="0" Margin="0,0,8,0" SelectionChanged="SearchCriteria_SelectionChanged">
+            <ComboBox x:Name="LegalityBox" Width="125" SelectedIndex="0" Margin="0,0,8,0">
               <ComboBoxItem Content="Commander" Tag="Commander" />
               <ComboBoxItem Content="Modern" Tag="Modern" />
               <ComboBoxItem Content="Standard" Tag="Standard" />
@@ -142,9 +161,30 @@
                 x:Name="SearchResults"
                 SelectionMode="Multiple"
                 SelectionChanged="SearchResults_SelectionChanged">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                </Style>
+              </ListBox.Styles>
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <TextBlock Text="{Binding Name}" TextWrapping="Wrap" Margin="4" />
+                  <Border Background="Transparent" Padding="4">
+                    <Border.ContextMenu>
+                      <ContextMenu Opened="SearchResultContextMenu_Opened">
+                        <MenuItem Header="Add Card to deck" Click="SearchResultAddToDeck_Click" />
+                      </ContextMenu>
+                    </Border.ContextMenu>
+                    <ToolTip.Tip>
+                      <ScrollViewer MaxWidth="400" MaxHeight="400"
+                                    HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="6">
+                          <TextBlock Text="Rules text" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding OracleText}" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </ScrollViewer>
+                    </ToolTip.Tip>
+                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                  </Border>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
@@ -171,7 +211,7 @@
       <Border Grid.Column="2" Padding="12" CornerRadius="6" Background="#E9EEF5">
         <Grid RowDefinitions="Auto,Auto,*">
           <TextBlock x:Name="CurrentDeckTitle" Text="Current deck" FontSize="18" FontWeight="SemiBold" Foreground="#0F172A" />
-          <TextBlock x:Name="DeckSummary" Grid.Row="1" Margin="0,4,0,10" Foreground="#334155" />
+          <TextBlock x:Name="DeckSummary" Grid.Row="1" Margin="0,4,0,10" Foreground="#334155" TextWrapping="Wrap" />
           <ScrollViewer Grid.Row="2">
             <StackPanel x:Name="DeckEntriesPanel" Spacing="6" />
           </ScrollViewer>

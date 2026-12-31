@@ -10,7 +10,8 @@ public sealed class Card
         string name,
         IEnumerable<CardFace> faces,
         IEnumerable<CardPrinting>? printings = null,
-        string? oracleText = null)
+        string? oracleText = null,
+        string? typeLine = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -46,6 +47,8 @@ public sealed class Card
         Id = id;
         Name = name.Trim();
         OracleText = oracleText?.Trim() ?? string.Empty;
+        HasOracleText = oracleText is not null;
+        TypeLine = string.IsNullOrWhiteSpace(typeLine) ? null : typeLine.Trim();
         _faces = Array.AsReadOnly(faceList);
         _printings = Array.AsReadOnly(printingList);
     }
@@ -55,6 +58,10 @@ public sealed class Card
     public string Name { get; }
 
     public string OracleText { get; }
+
+    public bool HasOracleText { get; }
+
+    public string? TypeLine { get; }
 
     public IReadOnlyList<CardFace> Faces => _faces;
 

@@ -3,6 +3,9 @@ using DeckBuilder.Application.Pdf;
 using DeckBuilder.Domain.Cards;
 using DeckBuilder.Domain.Decks;
 using DeckBuilder.Infrastructure.Pdf;
+using PdfSharp.Pdf;
+using PdfSharp.Pdf.Content;
+using PdfSharp.Pdf.Content.Objects;
 using PdfSharp.Pdf.IO;
 using Xunit;
 
@@ -72,6 +75,62 @@ public sealed class DeckPdfExportTests
     }
 
     [Fact]
+    public async Task Print_count_and_pdf_exclude_basic_lands_and_include_each_face_and_copy()
+    {
+        var basic = CreateCard("basic", "Forest", 1, "Basic Land — Forest");
+        var snow = CreateCard("snow", "Snow-Covered Island", 1, "Basic Snow Land — Island");
+        var dual = CreateCard("dual", "Taiga", 1, "Land — Mountain Forest");
+        var twoFaced = CreateCard("two", "Two-faced card", 2, "Creature // Sorcery");
+        var deck = new Deck(new DeckId("deck-1"), "Printable")
+            .AddCard(basic, 10)
+            .AddCard(snow, 5)
+            .AddCard(dual, 2)
+            .AddCard(twoFaced, 5);
+        var imageSource = new FakeCardImageSource();
+
+        var plan = DeckPrintPlan.Create(deck);
+        Assert.Equal(12, plan.ImageCount);
+        Assert.Empty(plan.MissingMetadata);
+        using var pdfStream = await CreateExporter(imageSource).ExportAsync(deck);
+        using var document = PdfReader.Open(pdfStream, PdfDocumentOpenMode.Import);
+
+        Assert.Equal(2, document.Pages.Count);
+        Assert.Equal(plan.ImageCount, document.Pages.Cast<PdfPage>().Sum(page =>
+            ContentReader.ReadContent(page).OfType<COperator>().Count(operation => operation.Name == "Do")));
+        Assert.Equal(
+            [dual.Id, twoFaced.Id, twoFaced.Id],
+            imageSource.Requests.Select(request => request.FaceId.CardId));
+    }
+
+    [Fact]
+    public async Task Export_reports_a_deck_with_only_basic_lands()
+    {
+        var deck = new Deck(new DeckId("deck-1"), "Basic lands")
+            .AddCard(CreateCard("basic", "Plains", 1, "Basic Land — Plains"));
+
+        Assert.Equal(0, DeckPrintPlan.Create(deck).ImageCount);
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            CreateExporter(new FakeCardImageSource()).ExportAsync(deck));
+        Assert.Contains("no printable images", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Unknown_type_or_missing_snapshot_makes_the_count_and_export_unavailable()
+    {
+        var unknown = CreateCard("unknown", "Unknown", 1, null);
+        var deck = new Deck(new DeckId("deck-1"), "Unknown")
+            .AddCard(unknown)
+            .AddCard(new CardId("no-snapshot"));
+        var plan = DeckPrintPlan.Create(deck);
+
+        Assert.Null(plan.ImageCount);
+        Assert.Equal(2, plan.MissingMetadata.Count);
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            CreateExporter(new FakeCardImageSource()).ExportAsync(deck));
+        Assert.Contains("incomplete", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Export_rejects_an_empty_deck()
     {
         var exporter = CreateExporter(new FakeCardImageSource());
@@ -105,13 +164,13 @@ public sealed class DeckPdfExportTests
     private static IDeckPdfExporter CreateExporter(FakeCardImageSource imageSource) =>
         new PdfSharpDeckPdfExporter(imageSource);
 
-    private static Card CreateCard(string id, string name, int faceCount)
+    private static Card CreateCard(string id, string name, int faceCount, string? typeLine = "Instant")
     {
         var cardId = new CardId(id);
         var faces = Enumerable.Range(0, faceCount)
             .Select(index => new CardFace(new CardFaceId(cardId, index), $"{name} face {index + 1}"))
             .ToArray();
-        return new Card(cardId, name, faces);
+        return new Card(cardId, name, faces, typeLine: typeLine);
     }
 
     private sealed class FakeCardImageSource(bool hasImages = true) : ICardImageSource

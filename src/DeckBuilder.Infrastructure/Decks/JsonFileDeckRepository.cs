@@ -105,7 +105,8 @@ public sealed class JsonFileDeckRepository : IDeckRepository
                         entry.CardId.Value,
                         entry.Quantity,
                         entry.PrintingId?.Value,
-                        entry.Snapshot))
+                        entry.Snapshot,
+                        entry.IsCommander))
                     .ToArray());
 
         public Deck ToDomain()
@@ -121,7 +122,7 @@ public sealed class JsonFileDeckRepository : IDeckRepository
                 var printingId = entry.PrintingId is null
                     ? null
                     : new CardPrintingId(cardId, entry.PrintingId);
-                return new DeckEntry(cardId, entry.Quantity, printingId, entry.Snapshot);
+                return new DeckEntry(cardId, entry.Quantity, printingId, entry.Snapshot, entry.IsCommander);
             });
 
             return new Deck(new DeckId(Id), Name, entries);
@@ -132,5 +133,6 @@ public sealed class JsonFileDeckRepository : IDeckRepository
         string CardId,
         int Quantity,
         string? PrintingId,
-        CardSnapshot? Snapshot = null);
+        CardSnapshot? Snapshot = null,
+        bool IsCommander = false);
 }

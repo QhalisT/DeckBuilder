@@ -9,4 +9,7 @@ public sealed record CachedCardImage(
     DateTimeOffset CachedAtUtc,
     string? CardName,
     string? FaceName,
-    int FaceCount = 0);
+    int FaceCount = 0,
+    string? TypeLine = null,
+    string? OracleText = null,
+    IReadOnlyList<string>? Supertypes = null);

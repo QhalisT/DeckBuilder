@@ -126,6 +126,123 @@ public sealed class ScryfallCardCatalogTests
     }
 
     [Fact]
+    public async Task Type_only_search_fetches_every_page_with_selected_legality()
+    {
+        const string pageOne = """
+            {"has_more":true,"data":[
+              {"id":"p1","name":"First","set":"tst","collector_number":"1","lang":"en","type_line":"Creature — Human"}
+            ]}
+            """;
+        const string pageTwo = """
+            {"has_more":false,"data":[
+              {"id":"p2","name":"Second","set":"tst","collector_number":"2","lang":"en","type_line":"Artifact Creature — Golem"},
+              {"id":"p3","name":"Not a creature","set":"tst","collector_number":"3","lang":"en","type_line":"Land"}
+            ]}
+            """;
+        var requests = new List<Uri>();
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            requests.Add(request.RequestUri!);
+            return Task.FromResult(JsonResponse(request.RequestUri!.Query.Contains("page=1", StringComparison.Ordinal)
+                ? pageOne : pageTwo));
+        });
+        using var httpClient = CreateClient(handler);
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        var cards = await catalog.SearchAsync(new CardSearchCriteria(
+            [], CardSearchField.RulesText, SearchTermCombination.Any,
+            CardLegalityFormat.Standard, CardType.Creature));
+
+        Assert.Equal(["First", "Second"], cards.Select(card => card.Name));
+        Assert.Equal(2, requests.Count);
+        Assert.All(requests, uri => Assert.StartsWith(
+            "?q=legal:standard type:creature&unique=cards&page=", Uri.UnescapeDataString(uri.Query)));
+    }
+
+    [Fact]
+    public async Task Type_only_search_does_not_return_partial_results_if_a_later_page_is_missing()
+    {
+        var handler = new StubHttpMessageHandler((request, _) =>
+            Task.FromResult(request.RequestUri!.Query.Contains("page=1", StringComparison.Ordinal)
+                ? JsonResponse("""
+                    {"has_more":true,"data":[
+                      {"id":"p1","name":"First","set":"tst","collector_number":"1","lang":"en","type_line":"Creature"}
+                    ]}
+                    """)
+                : new HttpResponseMessage(HttpStatusCode.NotFound)));
+        using var httpClient = CreateClient(handler);
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => catalog.SearchAsync(
+            new CardSearchCriteria([], legalityFormat: CardLegalityFormat.Standard, cardType: CardType.Creature)));
+    }
+
+    [Fact]
+    public async Task Search_filters_by_card_type_and_reads_multiface_type_line()
+    {
+        const string body = """
+            {"has_more":false,"data":[
+              {"id":"p1","oracle_id":"o1","name":"Example // Other","set":"tst","collector_number":"1","lang":"en",
+               "type_line":"Artifact Creature — Wizard // Land — Forest",
+               "card_faces":[{"name":"Example"},{"name":"Other"}]},
+              {"id":"p2","oracle_id":"o2","name":"Example Land","set":"tst","collector_number":"2","lang":"en",
+               "type_line":"Land — Forest"}
+            ]}
+            """;
+        Uri? requestUri = null;
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            requestUri = request.RequestUri;
+            return Task.FromResult(JsonResponse(body));
+        });
+        using var httpClient = CreateClient(handler);
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        var results = await catalog.SearchAsync(new CardSearchCriteria(
+            ["Example", "Other"], termCombination: SearchTermCombination.Any,
+            legalityFormat: CardLegalityFormat.Modern, cardType: CardType.Creature));
+
+        Assert.Equal("Artifact Creature — Wizard // Land — Forest", Assert.Single(results).TypeLine);
+        Assert.Contains("(name:\"Example\" or name:\"Other\") legal:modern type:creature",
+            Uri.UnescapeDataString(requestUri!.Query), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Search_reads_face_type_lines_when_root_type_line_is_missing()
+    {
+        const string body = """
+            {"has_more":false,"data":[
+              {"id":"p1","name":"Example","set":"tst","collector_number":"1","lang":"en",
+               "card_faces":[{"name":"Example","type_line":"Creature — Wizard"},{"name":"Other","type_line":"Land"}]}
+            ]}
+            """;
+        using var httpClient = CreateClient(new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse(body))));
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        var card = Assert.Single(await catalog.SearchAsync(
+            new CardSearchCriteria(["Example"], cardType: CardType.Land)));
+
+        Assert.Equal("Creature — Wizard // Land", card.TypeLine);
+    }
+
+    [Fact]
+    public async Task Type_search_reports_missing_type_line()
+    {
+        const string body = """
+            {"has_more":false,"data":[
+              {"id":"p1","name":"Example","set":"tst","collector_number":"1","lang":"en"}
+            ]}
+            """;
+        using var httpClient = CreateClient(new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse(body))));
+        var catalog = new ScryfallCardCatalog(httpClient);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            catalog.SearchAsync(new CardSearchCriteria(["Example"], cardType: CardType.Creature)));
+    }
+
+    [Fact]
     public async Task Search_uses_rules_text_query_and_combines_face_oracle_text()
     {
         const string responseBody = """

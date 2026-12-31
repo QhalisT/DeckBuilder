@@ -86,6 +86,19 @@ public sealed class DeckService(IDeckRepository repository)
         return updatedDeck;
     }
 
+    public async Task<Deck> SetCommanderAsync(
+        DeckId id,
+        CardId cardId,
+        bool isCommander,
+        CardPrintingId? printingId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var deck = await GetRequiredAsync(id, cancellationToken);
+        var updatedDeck = deck.SetCommander(cardId, isCommander, printingId);
+        await repository.SaveAsync(updatedDeck, cancellationToken);
+        return updatedDeck;
+    }
+
     public async Task<Deck> RemoveCardAsync(
         DeckId id,
         CardId cardId,

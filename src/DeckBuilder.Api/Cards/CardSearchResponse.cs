@@ -6,7 +6,8 @@ public sealed record CardSearchResponse(
     string Id,
     string Name,
     IReadOnlyList<CardFaceSearchResponse> Faces,
-    IReadOnlyList<CardPrintingSearchResponse> Printings)
+    IReadOnlyList<CardPrintingSearchResponse> Printings,
+    string? TypeLine)
 {
     public static CardSearchResponse FromDomain(Card card) =>
         new(
@@ -21,7 +22,8 @@ public sealed record CardSearchResponse(
                     printing.SetCode,
                     printing.CollectorNumber,
                     printing.Language))
-                .ToArray());
+                .ToArray(),
+            card.TypeLine);
 }
 
 public sealed record CardFaceSearchResponse(int Index, string Name);
